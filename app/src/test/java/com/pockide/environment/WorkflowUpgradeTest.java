@@ -531,6 +531,496 @@ public class WorkflowUpgradeTest {
 		zos.close();
 	}
 
+	@Test
+	public void kotlincFixes_addNoJdkDeduplicateShadedJarsMergeServicesAndParseJavaVersion() throws Exception {
+		assertEquals("17", PcLocalBuild.parseJavaVersion("kotlinOptions { jvmTarget = \"17\" }"));
+		assertEquals("11", PcLocalBuild.parseJavaVersion("compileOptions { sourceCompatibility = JavaVersion.VERSION_11 }"));
+		assertEquals("1.8", PcLocalBuild.parseJavaVersion("android {}"));
+
+		PcProject p = new PcProject();
+		p.packageName = "";
+		p.javaVersion = "17";
+		List<String> args = PcKotlinc.buildArgs(p, new File("out"), "/android.jar",
+				Collections.singletonList(new File("Main.kt")), Collections.<File>emptyList(), null);
+		assertTrue(args.contains("-no-jdk"));
+		assertTrue(args.contains("-no-stdlib"));
+		assertTrue(args.contains("app_module"));
+		assertTrue(args.contains("17"));
+
+		File tmp = Files.createTempDirectory("ps-ktmerge-test").toFile();
+		try {
+			File jar1 = new File(tmp, "a.jar");
+			ZipOutputStream z1 = new ZipOutputStream(new FileOutputStream(jar1));
+			z1.putNextEntry(new ZipEntry("com/dup/Shared.class"));
+			z1.write("ONE".getBytes(StandardCharsets.UTF_8));
+			z1.closeEntry();
+			z1.putNextEntry(new ZipEntry("META-INF/services/com.example.Plugin"));
+			z1.write("com.example.AlphaPlugin\n".getBytes(StandardCharsets.UTF_8));
+			z1.closeEntry();
+			z1.putNextEntry(new ZipEntry("messages/Kotlinc.properties"));
+			z1.write("ok=true\n".getBytes(StandardCharsets.UTF_8));
+			z1.closeEntry();
+			z1.close();
+
+			File jar2 = new File(tmp, "b.jar");
+			ZipOutputStream z2 = new ZipOutputStream(new FileOutputStream(jar2));
+			z2.putNextEntry(new ZipEntry("com/dup/Shared.class"));
+			z2.write("TWO".getBytes(StandardCharsets.UTF_8));
+			z2.closeEntry();
+			z2.putNextEntry(new ZipEntry("com/other/Unique.class"));
+			z2.write("UNQ".getBytes(StandardCharsets.UTF_8));
+			z2.closeEntry();
+			z2.putNextEntry(new ZipEntry("META-INF/services/com.example.Plugin"));
+			z2.write("com.example.BetaPlugin\n".getBytes(StandardCharsets.UTF_8));
+			z2.closeEntry();
+			z2.close();
+
+			File merged = new File(tmp, "merged.jar");
+			Map<String, byte[]> res = PcKotlinc.mergeCompilerJars(Arrays.asList(jar1, jar2), merged);
+			assertTrue(merged.isFile() && merged.length() > 0);
+			assertTrue(res.containsKey("messages/Kotlinc.properties"));
+			String svc = new String(res.get("META-INF/services/com.example.Plugin"), StandardCharsets.UTF_8);
+			assertTrue(svc.contains("com.example.AlphaPlugin"));
+			assertTrue(svc.contains("com.example.BetaPlugin"));
+
+			// Verify duplicate class entry only appears once in merged JAR
+			int sharedCount = 0;
+			int uniqueCount = 0;
+			java.util.zip.ZipFile zf = new java.util.zip.ZipFile(merged);
+			java.util.Enumeration<? extends ZipEntry> en = zf.entries();
+			while (en.hasMoreElements()) {
+				String n = en.nextElement().getName();
+				if ("com/dup/Shared.class".equals(n)) sharedCount++;
+				if ("com/other/Unique.class".equals(n)) uniqueCount++;
+			}
+			zf.close();
+			assertEquals(1, sharedCount);
+			assertEquals(1, uniqueCount);
+
+			String s1 = PcKotlinc.computeCacheStamp(Arrays.asList(jar1, jar2), false);
+			String s2 = PcKotlinc.computeCacheStamp(Arrays.asList(jar1, jar2), true);
+			assertFalse(s1.equals(s2));
+		} finally {
+			deleteTree(tmp);
+		}
+	}
+
+	@Test
+	public void fsZipProject_skipsBuildCachesAndRoundTripsThroughUnzip() throws Exception {
+		File tmp = Files.createTempDirectory("ps-zip-roundtrip").toFile();
+		try {
+			File src = new File(tmp, "MyDemo");
+			Fs.write(new File(src, "app/build.gradle"), "plugins {}");
+			Fs.write(new File(src, "app/src/main/java/Main.kt"), "fun main() {}");
+			Fs.write(new File(src, "app/build/outputs/tmp.dex"), "cache");
+			Fs.write(new File(src, ".gradle/lock"), "lock");
+			Fs.write(new File(src, "localbuild/temp.jar"), "temp");
+
+			File archive = new File(tmp, "MyDemo.zip");
+			try (FileOutputStream fos = new FileOutputStream(archive)) {
+				Fs.zipProject(src, fos);
+			}
+			assertTrue(archive.length() > 0);
+
+			File dest = new File(tmp, "Imported");
+			int count;
+			try (java.io.FileInputStream fis = new java.io.FileInputStream(archive)) {
+				count = Fs.unzip(fis, dest);
+			}
+			assertEquals(2, count);
+			assertTrue(new File(dest, "app/build.gradle").isFile());
+			assertTrue(new File(dest, "app/src/main/java/Main.kt").isFile());
+			assertFalse(new File(dest, "app/build/outputs/tmp.dex").exists());
+			assertFalse(new File(dest, ".gradle/lock").exists());
+			assertFalse(new File(dest, "localbuild/temp.jar").exists());
+		} finally {
+			deleteTree(tmp);
+		}
+	}
+
+	@Test
+	public void pocketIde_newTemplatesCreateExpectedFilesAndMetadata() throws Exception {
+		assertEquals("2.23", HomeUi.CHANGELOG[0][0]);
+		assertEquals("Music Player", Templates.NAMES[14]);
+		assertEquals("Calendar App", Templates.NAMES[15]);
+		assertEquals("Notes App", Templates.NAMES[16]);
+		assertEquals("Expression Compiler", Templates.NAMES[17]);
+		assertEquals("Calculator App", Templates.NAMES[18]);
+
+		File tmp = Files.createTempDirectory("pide-new-tmpl").toFile();
+		try {
+			File webDir = new File(tmp, "WebDemo");
+			Templates.create(0, webDir);
+			assertTrue(Fs.read(new File(webDir, "index.html")).contains("Hello, Pocket IDE!"));
+
+			File musicDir = new File(tmp, "MusicApp");
+			Templates.create(14, musicDir);
+			assertTrue(new File(musicDir, "app/src/main/java/com/example/musicapp/Track.java").isFile());
+			assertTrue(Fs.read(new File(musicDir, "app/src/main/res/layout/activity_main.xml")).contains("seek_bar"));
+
+			File calDir = new File(tmp, "CalendarApp");
+			Templates.create(15, calDir);
+			assertTrue(Fs.read(new File(calDir, "app/src/main/java/com/example/calendarapp/MainActivity.java")).contains("addEventDialog"));
+
+			File notesDir = new File(tmp, "NotesApp");
+			Templates.create(16, notesDir);
+			assertTrue(new File(notesDir, "app/src/main/java/com/example/notesapp/NoteStore.java").isFile());
+
+			File compDir = new File(tmp, "ExprCompiler");
+			Templates.create(17, compDir);
+			assertTrue(new File(compDir, "app/src/main/java/com/example/exprcompiler/Lexer.java").isFile());
+			assertTrue(new File(compDir, "app/src/main/java/com/example/exprcompiler/MiniCompiler.java").isFile());
+
+			File calcDir = new File(tmp, "CalcApp");
+			Templates.create(18, calcDir);
+			assertTrue(Fs.read(new File(calcDir, "app/src/main/java/com/example/calcapp/MainActivity.java")).contains("parseExpr"));
+		} finally {
+			deleteTree(tmp);
+		}
+	}
+
+	@Test
+	public void learnCatalog_containsEightTracksWithCompleteLessons() {
+		assertEquals(8, LearnCatalog.TRACKS.length);
+		assertEquals(32, LearnCatalog.totalLessons());
+		String[] expected = {"kotlin", "java", "html", "css", "js", "python", "compose", "android"};
+		for (String id : expected) {
+			LearnCatalog.Track tr = LearnCatalog.findTrack(id);
+			assertEquals(id, tr.id);
+			assertTrue(tr.lessons.length >= 4);
+			for (LearnCatalog.Lesson l : tr.lessons) {
+				assertFalse(l.id.isEmpty());
+				assertFalse(l.title.isEmpty());
+				assertFalse(l.filename.isEmpty());
+				assertFalse(l.code.trim().isEmpty());
+				LearnExtras.Quiz q = LearnExtras.quizFor(l);
+				assertNotNull(q);
+				assertTrue(q.correctIdx >= 0 && q.correctIdx < q.options.length);
+				LearnExtras.Challenge ch = LearnExtras.challengeFor(l);
+				assertNotNull(ch);
+				assertTrue(ch.requiredTokens.length > 0);
+			}
+		}
+		assertTrue(LearnExtras.WALKTHROUGHS.length >= 4);
+		for (LearnExtras.Walkthrough wt : LearnExtras.WALKTHROUGHS) {
+			assertTrue(wt.templateIndex >= 0 && wt.templateIndex < Templates.NAMES.length);
+			assertTrue(wt.steps.length >= 3);
+		}
+	}
+
+	@Test
+	public void complete_supportsMemberAccessXmlSnippetsAndFuzzyClassMatching() {
+		ArrayList<Complete.Item> consoleMems = Complete.suggestMembers(Lang.JS, "console", "l", 10);
+		assertFalse(consoleMems.isEmpty());
+		assertEquals("log()", consoleMems.get(0).label);
+		assertEquals(Complete.MEMBER, consoleMems.get(0).kind);
+
+		ArrayList<Complete.Item> docMems = Complete.suggestMembers(Lang.JS, "document", "get", 10);
+		assertFalse(docMems.isEmpty());
+		assertEquals("getElementById()", docMems.get(0).label);
+
+		ArrayList<Complete.Item> logMems = Complete.suggestMembers(Lang.JAVA, "Log", "", 10);
+		assertTrue(logMems.size() >= 4);
+
+		ArrayList<Complete.Item> xmlSnips = Complete.suggest(Lang.XML, "Text", Collections.<String>emptyList(), 10);
+		boolean hasTextView = false;
+		for (Complete.Item it : xmlSnips) if ("TextView".equals(it.label) && it.kind == Complete.SNIPPET) hasTextView = true;
+		assertTrue(hasTextView);
+
+		// Fuzzy substring fallback finds RecyclerView when typing "cycler"
+		ArrayList<Complete.Item> fuzzy = Complete.suggest(Lang.KOTLIN, "cycler", Collections.<String>emptyList(), 10);
+		boolean hasRv = false;
+		for (Complete.Item it : fuzzy) if ("RecyclerView".equals(it.label)) hasRv = true;
+		assertTrue(hasRv);
+	}
+
+	@Test
+	public void snippetStore_roundTripsJsonAndPrioritizesCustomSnippetsInAutocomplete() {
+		List<SnippetStore.UserSnippet> list = Arrays.asList(
+				new SnippetStore.UserSnippet("s1", "kotlin", "logi", "Quick info log", "Log.i(\"TAG\", \"$0\")"),
+				new SnippetStore.UserSnippet("s2", "all", "hdr", "File banner", "// Pocket IDE")
+		);
+		String json = SnippetStore.toJson(list);
+		List<SnippetStore.UserSnippet> parsed = SnippetStore.parseJson(json);
+		assertEquals(2, parsed.size());
+		assertEquals("logi", parsed.get(0).trigger);
+		assertEquals("kotlin", parsed.get(0).lang);
+
+		try {
+			SnippetStore.setForTest(parsed);
+			ArrayList<Complete.Item> ktSug = Complete.suggest(Lang.KOTLIN, "log", Collections.<String>emptyList(), 10);
+			assertFalse(ktSug.isEmpty());
+			assertEquals("logi", ktSug.get(0).label);
+			assertEquals(Complete.SNIPPET, ktSug.get(0).kind);
+		} finally {
+			SnippetStore.setForTest(null);
+		}
+	}
+
+	@Test
+	public void complete_paramHintMatchesCommonApisAcrossLanguages() {
+		Complete.ParamHint jHint = Complete.hintFor(Lang.JAVA, "Log.d(\"TAG\", ", 13);
+		assertNotNull(jHint);
+		assertTrue(jHint.signature.contains("Log.d"));
+
+		Complete.ParamHint jsHint = Complete.hintFor(Lang.JS, "console.log(", 12);
+		assertNotNull(jsHint);
+		assertTrue(jsHint.signature.contains("console.log"));
+
+		Complete.ParamHint ktHint = Complete.hintFor(Lang.KOTLIN, "Text(\"Hi\"", 9);
+		assertNotNull(ktHint);
+		assertTrue(ktHint.signature.contains("Text("));
+
+		Complete.ParamHint pyHint = Complete.hintFor(Lang.PY, "for i in range(0, ", 18);
+		assertNotNull(pyHint);
+		assertTrue(pyHint.signature.contains("range("));
+	}
+
+	@Test
+	public void consoleRunner_and_webSplitPreview_resolveEntriesCleanly() throws Exception {
+		assertEquals("com.demo.Main",
+				ConsoleRunner.resolveJavaEntryClass(new File("Main.java"), "package com.demo;\npublic class Main { public static void main(String[] a){} }"));
+		assertEquals("HelloKt",
+				ConsoleRunner.resolveKotlinEntryClass(new File("hello.kt"), "fun main() { println(\"hi\") }"));
+		assertEquals("app.demo.AppKt",
+				ConsoleRunner.resolveKotlinEntryClass(new File("app.kt"), "package app.demo\nfun main() {}"));
+
+		File tmp = Files.createTempDirectory("pide-web-split").toFile();
+		try {
+			File idx = new File(tmp, "index.html");
+			File css = new File(tmp, "style.css");
+			Fs.write(idx, "<html></html>");
+			Fs.write(css, "body {}");
+			assertTrue(WebSplitPreview.isWebFile(idx));
+			assertTrue(WebSplitPreview.isWebFile(css));
+			assertFalse(WebSplitPreview.isWebFile(new File(tmp, "Main.kt")));
+			assertEquals(idx.getAbsolutePath(), WebSplitPreview.resolveHtmlTarget(tmp, css).getAbsolutePath());
+			assertTrue(ConsoleRunner.isRunnableConsoleFile(new File(tmp, "Main.java")) == false); // doesn't exist on disk
+			File mainKt = new File(tmp, "Main.kt");
+			Fs.write(mainKt, "fun main() {}");
+			assertTrue(ConsoleRunner.isRunnableConsoleFile(mainKt));
+		} finally {
+			deleteTree(tmp);
+		}
+	}
+
+	@Test
+	public void buildErrorFixer_and_regexHelper_parseAndExplainAccurately() {
+		String raw = "e: app/src/main/java/Main.kt:18:5: Unresolved reference: RecyclerView\n"
+				+ "app/src/main/java/Helper.java:42: error: incompatible types: String cannot be converted to int\n"
+				+ "res/layout/activity_main.xml:9: error: unbound prefix android\n";
+		List<BuildErrorFixer.ParsedError> errs = BuildErrorFixer.parse(raw);
+		assertEquals(3, errs.size());
+		assertEquals("Kotlinc", errs.get(0).tool);
+		assertEquals(18, errs.get(0).line);
+		assertTrue(errs.get(0).hint.toLowerCase().contains("import"));
+		assertEquals("ECJ", errs.get(1).tool);
+		assertEquals("aapt2", errs.get(2).tool);
+
+		String prompt = BuildErrorFixer.buildAutoFixPrompt("Build failed", raw, errs, 2);
+		assertTrue(prompt.contains("attempt 2"));
+		assertTrue(prompt.contains("Main.kt:18"));
+
+		AiActionsUi.RegexReport ok = AiActionsUi.testRegex("\\b\\d+\\b", "item 12 and 345");
+		assertTrue(ok.valid);
+		assertEquals(2, ok.matchCount);
+		AiActionsUi.RegexReport bad = AiActionsUi.testRegex("[unclosed", "abc");
+		assertFalse(bad.valid);
+	}
+
+	@Test
+	public void builderStudios_generateIconsEditManifestExportThemesAndInspectApk() throws Exception {
+		File tmp = Files.createTempDirectory("pide-studios").toFile();
+		try {
+			// AppIconStudio
+			int written = AppIconStudioUi.generateAssets(tmp, 0xFF6366F1, 0xFF8B5CF6, 0xFFFFFFFF, "PI", 28, "Pocket IDE");
+			assertEquals(10, written); // 2 drawables + 2 anydpi + 1 splash + 5 png mipmaps
+			assertTrue(new File(tmp, "app/src/main/res/drawable/ic_launcher_background.xml").isFile());
+			assertTrue(new File(tmp, "app/src/main/res/drawable/splash_screen.xml").isFile());
+			assertTrue(new File(tmp, "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png").isFile());
+
+			// ManifestEditor
+			String baseXml = "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+					+ "    <application android:label=\"Old\">\n    </application>\n</manifest>\n";
+			String withPerm = ManifestEditorUi.setPermission(baseXml, "android.permission.CAMERA", true);
+			assertTrue(ManifestEditorUi.hasPermission(withPerm, "android.permission.CAMERA"));
+			String updated = ManifestEditorUi.setAppAttr(withPerm, "label", "Pocket Demo");
+			updated = ManifestEditorUi.setAppAttr(updated, "usesCleartextTraffic", "true");
+			assertEquals("Pocket Demo", ManifestEditorUi.readAttr(updated, "label"));
+			assertEquals("true", ManifestEditorUi.readAttr(updated, "usesCleartextTraffic"));
+			assertFalse(ManifestEditorUi.hasPermission(
+					ManifestEditorUi.setPermission(updated, "android.permission.CAMERA", false), "android.permission.CAMERA"));
+
+			// ThemeStudio
+			double ratio = ThemeStudioUi.contrastRatio(0xFFFFFFFF, 0xFF000000);
+			assertTrue(ratio > 20.0);
+			assertTrue(ThemeStudioUi.generateColorsXml("#6366F1", "#8B5CF6", "#06B6D4", true).contains("#0F1117"));
+			assertTrue(ThemeStudioUi.generateComposeColorKt("com.demo", "#6366F1", "#8B5CF6", "#06B6D4").contains("Color(0xFF6366F1)"));
+
+			// ApiTester helpers
+			assertTrue(ApiTesterUi.prettyJson("{\"a\":1}").contains("\n"));
+			assertTrue(ApiTesterUi.toKotlinSnippet("POST", "https://example.com/api", "Auth: Bearer x", "{\"ok\":true}")
+					.contains("requestMethod = \"POST\""));
+
+			// ApkInspector
+			File fakeApk = new File(tmp, "demo-debug.apk");
+			ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(fakeApk));
+			zos.putNextEntry(new ZipEntry("classes.dex")); zos.write("dexdata".getBytes(StandardCharsets.UTF_8)); zos.closeEntry();
+			zos.putNextEntry(new ZipEntry("res/layout/activity_main.xml")); zos.write("<xml/>".getBytes(StandardCharsets.UTF_8)); zos.closeEntry();
+			zos.putNextEntry(new ZipEntry("lib/arm64-v8a/libnative.so")); zos.write("so".getBytes(StandardCharsets.UTF_8)); zos.closeEntry();
+			zos.putNextEntry(new ZipEntry("META-INF/CERT.RSA")); zos.write("sig".getBytes(StandardCharsets.UTF_8)); zos.closeEntry();
+			zos.close();
+
+			ApkInspectorUi.ApkReport rep = ApkInspectorUi.inspect(fakeApk);
+			assertEquals(1, rep.dexCount);
+			assertTrue(rep.signed);
+			assertTrue(rep.abis.contains("arm64-v8a"));
+		} finally {
+			deleteTree(tmp);
+		}
+	}
+
+	@Test
+	public void todoTracker_and_gitGuard_scanAndMergeCleanly() throws Exception {
+		File tmp = Files.createTempDirectory("pide-todo-git").toFile();
+		try {
+			Fs.write(new File(tmp, "Main.kt"),
+					"// TODO: implement caching\n"
+							+ "fun main() {\n"
+							+ "    /* FIXME: handle empty input */\n"
+							+ "}\n");
+			List<TodoTrackerUi.Item> items = TodoTrackerUi.scan(tmp);
+			assertEquals(2, items.size());
+			assertEquals("TODO", items.get(0).tag);
+			assertEquals(1, items.get(0).line1);
+			assertEquals("FIXME", items.get(1).tag);
+			assertEquals(3, items.get(1).line1);
+
+			String merged = GitGuardUi.mergeGitignore("*.log\n.env", ".env\nlocal.properties\n*.apk\n");
+			assertTrue(merged.contains("*.log"));
+			assertTrue(merged.contains("local.properties"));
+			assertTrue(merged.contains("*.apk"));
+			int envCount = merged.split("\\.env", -1).length - 1;
+			assertEquals(1, envCount);
+		} finally {
+			deleteTree(tmp);
+		}
+	}
+
+	@Test
+	public void v223_codeCleanupReferencesGitHistoryAndShortcutsWorkCleanly() throws Exception {
+		String ktSrc = "package com.demo\n"
+				+ "import java.util.List\n"
+				+ "import java.util.Map\n"
+				+ "class Foo {\n"
+				+ "    private fun unusedHelper() = 1\n"
+				+ "    fun run(items: List<String>) {}\n"
+				+ "}\n";
+		CodeCleanup.Report rep = CodeCleanup.analyze(ktSrc, Lang.KOTLIN);
+		assertEquals(1, rep.unusedImports.size());
+		assertEquals("Map", rep.unusedImports.get(0).symbolName);
+		assertFalse(rep.deadCode.isEmpty());
+		String cleaned = CodeCleanup.removeUnusedImports(ktSrc, Lang.KOTLIN);
+		assertFalse(cleaned.contains("java.util.Map"));
+		assertTrue(cleaned.contains("java.util.List"));
+
+		File f1 = new File("/tmp/A.kt");
+		File f2 = new File("/tmp/B.kt");
+		List<Complete.RefHit> hits = Arrays.asList(
+				new Complete.RefHit(f1, 3, "val a = Target()", 1),
+				new Complete.RefHit(f2, 8, "class Target", 1),
+				new Complete.RefHit(f1, 10, "return Target()", 1)
+		);
+		Map<File, List<Complete.RefHit>> grouped = ReferencesSheetUi.groupByFile(hits);
+		assertEquals(2, grouped.size());
+		assertEquals(2, grouped.get(f1).size());
+		assertEquals(1, grouped.get(f2).size());
+
+		assertTrue(ShortcutHelpUi.GROUPS.length >= 3);
+		assertTrue(ShortcutHelpUi.GROUPS[0].length >= 4);
+
+		File tmp = Files.createTempDirectory("pide-fhist").toFile();
+		try {
+			File mainFile = new File(tmp, "Main.kt");
+			File otherFile = new File(tmp, "Other.kt");
+			Fs.write(mainFile, "fun main() { println(1) }\n");
+			Fs.write(otherFile, "val x = 1\n");
+			assertNotNull(LocalGit.init(tmp, "Initial"));
+
+			Fs.write(otherFile, "val x = 2\n");
+			assertNotNull(LocalGit.commit(tmp, "Update other only"));
+
+			Fs.write(mainFile, "fun main() { println(2) }\n");
+			assertNotNull(LocalGit.commit(tmp, "Update main"));
+
+			List<LocalGit.Commit> mh = LocalGit.fileHistory(tmp, "Main.kt");
+			assertEquals(2, mh.size());
+			assertEquals("Update main", mh.get(0).message);
+			assertEquals("Initial", mh.get(1).message);
+			assertTrue(LocalGit.commitFileText(tmp, mh.get(1), "Main.kt").contains("println(1)"));
+			assertTrue(LocalGit.commitFileText(tmp, mh.get(0), "Main.kt").contains("println(2)"));
+		} finally {
+			deleteTree(tmp);
+		}
+	}
+
+	@Test
+	public void v223_assetsStorageCleanerDataViewerAndJsConsoleWorkCleanly() throws Exception {
+		assertEquals("ic_hero_banner.png", AssetBrowserUi.sanitizeResourceName("Ic Hero Banner!.PNG"));
+		assertEquals("res_2icon.xml", AssetBrowserUi.sanitizeResourceName("2icon.xml"));
+
+		File tmp = Files.createTempDirectory("pide-v223-tools").toFile();
+		try {
+			new File(tmp, "app/src/main").mkdirs();
+			File imported = AssetBrowserUi.importStream(tmp, "My Icon!.PNG",
+					new java.io.ByteArrayInputStream("PNGDATA".getBytes(StandardCharsets.UTF_8)));
+			assertTrue(imported.isFile());
+			assertEquals("my_icon.png", imported.getName());
+			assertEquals("R.drawable.my_icon", AssetBrowserUi.resourceRef(imported, true));
+			assertEquals("@drawable/my_icon", AssetBrowserUi.resourceRef(imported, false));
+
+			File vec = AssetBrowserUi.createVectorDrawable(tmp, "Star Icon", "M12,2L15,9", "#FF6D00");
+			assertTrue(vec.isFile());
+			assertTrue(Fs.read(vec).contains("<vector"));
+
+			List<AssetBrowserUi.AssetItem> assets = AssetBrowserUi.scanAssets(tmp);
+			assertEquals(2, assets.size());
+
+			// Storage cleaner
+			Fs.write(new File(tmp, "localbuild/out.apk"), "1234567890");
+			List<StorageCleanerUi.CacheBucket> buckets = StorageCleanerUi.scanBuckets(null, tmp);
+			assertTrue(buckets.get(0).bytes >= 10);
+			StorageCleanerUi.cleanDir(new File(tmp, "localbuild"));
+			assertFalse(new File(tmp, "localbuild").exists());
+
+			// JSON viewer
+			List<DataViewerUi.JsonEntry> jsonEntries = DataViewerUi.parseJsonEntries("{\"app\":\"Pocket IDE\",\"tags\":[\"kotlin\",\"java\"]}");
+			assertTrue(jsonEntries.size() >= 4);
+			assertEquals("$.app", jsonEntries.get(1).path);
+			assertEquals("Pocket IDE", jsonEntries.get(1).valuePreview);
+
+			// SQLite viewer
+			File dbFile = new File(tmp, "sample.db");
+			android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(dbFile, null);
+			db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT)");
+			db.execSQL("INSERT INTO notes (id, title) VALUES (1, 'Hello SQLite')");
+			db.close();
+
+			List<DataViewerUi.TableInfo> tables = DataViewerUi.inspectSqlite(dbFile, 50);
+			assertEquals(1, tables.size());
+			assertEquals("notes", tables.get(0).name);
+			assertEquals(1, tables.get(0).rowCount);
+			assertEquals("Hello SQLite", tables.get(0).rows.get(0)[1]);
+
+			// JS console runnable check
+			File jsFile = new File(tmp, "script.js");
+			Fs.write(jsFile, "console.log('hi');");
+			assertTrue(ConsoleRunner.isRunnableConsoleFile(jsFile));
+		} finally {
+			deleteTree(tmp);
+		}
+	}
+
 	private static void deleteTree(File f) {
 		if (f == null || !f.exists()) return;
 		File[] cs = f.listFiles();

@@ -7,6 +7,7 @@ final class Doc {
 	File file;
 	String text = "";
 	boolean dirty;
+	boolean pinned;
 	int selS, selE, scrollY, scrollX;
 	final UndoMgr undo = new UndoMgr();
 

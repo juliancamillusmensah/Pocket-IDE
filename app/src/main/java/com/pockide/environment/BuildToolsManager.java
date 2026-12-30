@@ -324,13 +324,17 @@ final class BuildToolsManager {
 		JSONObject cs = readJson(paths.checksumsManifest);
 		cs.remove(id);
 		writeJson(paths.checksumsManifest, cs);
-		// Clear kotlinc dex cache if a Kotlin compiler component changed
+		// Clear both standard and Compose kotlinc dex caches if a Kotlin compiler component changed
 		BuildToolComponent c = find(id);
 		if (c != null && BuildToolComponent.CAT_KOTLIN.equals(c.category)) {
-			PcFs.deleteRecursive(paths.kotlincDexCacheDir(KOTLIN_VERSION, false));
-			PcFs.deleteRecursive(paths.kotlincDexCacheDir(KOTLIN_VERSION, true));
+			clearKotlinDexCaches();
 		}
 		return true;
+	}
+
+	private void clearKotlinDexCaches() {
+		PcFs.deleteRecursive(paths.kotlincDexCacheDir(KOTLIN_VERSION, false));
+		PcFs.deleteRecursive(paths.kotlincDexCacheDir(KOTLIN_VERSION, true));
 	}
 
 	// ------------------------------------------------------------------ Option A: Resumable Download
@@ -374,7 +378,7 @@ final class BuildToolsManager {
 			HttpURLConnection conn = (HttpURLConnection) new URL(c.downloadUrl).openConnection();
 			conn.setConnectTimeout(15000);
 			conn.setReadTimeout(30000);
-			conn.setRequestProperty("User-Agent", "PocketSyntax-Android");
+			conn.setRequestProperty("User-Agent", "PocketIDE-Android");
 			if (existing > 0) conn.setRequestProperty("Range", "bytes=" + existing + "-");
 			int code = conn.getResponseCode();
 			if (code == 416) {
@@ -449,7 +453,7 @@ final class BuildToolsManager {
 
 			recordInstall(c.id, c.latestVersion, destFile, sha256, "download");
 			if (BuildToolComponent.CAT_KOTLIN.equals(c.category)) {
-				PcFs.deleteRecursive(paths.kotlincDexCacheDir(KOTLIN_VERSION));
+				clearKotlinDexCaches();
 			}
 			ConsoleLog.info("BuildTools", "Installed " + c.name + " v" + c.latestVersion + " (SHA-256: " + sha256.substring(0, 12) + "…)");
 			if (listener != null) listener.onStateChanged(c.id, "Installed", "Verified");
@@ -474,7 +478,7 @@ final class BuildToolsManager {
 		String sha256 = BuildToolsPaths.sha256(destFile);
 		recordInstall(c.id, c.latestVersion, destFile, sha256, "manual-import");
 		if (BuildToolComponent.CAT_KOTLIN.equals(c.category)) {
-			PcFs.deleteRecursive(paths.kotlincDexCacheDir(KOTLIN_VERSION));
+			clearKotlinDexCaches();
 		}
 		ConsoleLog.info("BuildTools", "Imported " + c.name + " (" + BuildToolsPaths.formatBytes(destFile.length()) + ")");
 		return sha256;
@@ -510,7 +514,7 @@ final class BuildToolsManager {
 			PcFs.deleteRecursive(tempDir);
 		}
 		if (count > 0) {
-			PcFs.deleteRecursive(paths.kotlincDexCacheDir(KOTLIN_VERSION));
+			clearKotlinDexCaches();
 			ConsoleLog.info("BuildTools", "Imported " + count + " components from offline bundle");
 		}
 		return count;
@@ -523,6 +527,7 @@ final class BuildToolsManager {
 			if (low.startsWith(c.id.toLowerCase(java.util.Locale.US) + "-") && (low.endsWith(".jar") || low.endsWith(".zip"))) return c;
 		}
 		if (low.startsWith("kotlin-compiler-embeddable")) return find("kotlin-compiler");
+		if (low.startsWith("kotlin-compose-compiler")) return find("kotlin-compose-compiler");
 		if (low.startsWith("kotlin-metadata-jvm")) return find("kotlin-metadata");
 		if (low.startsWith("annotation-jvm")) return find("androidx-annotation");
 		if (low.startsWith("annotations-")) return find("jetbrains-annotations");

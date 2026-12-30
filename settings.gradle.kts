@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "PocketSyntax"
+rootProject.name = "Pocket IDE"
 
 include(":app")

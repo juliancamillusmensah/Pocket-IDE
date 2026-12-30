@@ -246,7 +246,7 @@ final class Agent {
 	private String system() {
 		File proj = host.project();
 		StringBuilder sb = new StringBuilder();
-		sb.append("You are a coding agent inside PocketSyntax, a code editor running on an Android phone. ");
+		sb.append("You are a coding agent inside Pocket IDE, a code editor running on an Android phone. ");
 		sb.append("The project root is the working directory and every path is relative to it. ");
 		sb.append("Explore with list_files, search and read_file before changing anything. ");
 		sb.append("Use edit_file for small precise changes (old_text must be exact and unique) and write_file for new files. ");

@@ -283,13 +283,35 @@ final class Fs {
 	// ---- zip ----
 
 	static void zip(File dir, OutputStream os) throws IOException {
+		zipInternal(dir, os, false);
+	}
+
+	/** Exports a project archive while skipping heavy transient build caches. */
+	static void zipProject(File dir, OutputStream os) throws IOException {
+		zipInternal(dir, os, true);
+	}
+
+	private static boolean shouldSkipForZip(String relPath) {
+		String norm = relPath.replace('\\', '/');
+		String[] parts = norm.split("/");
+		for (String p : parts) {
+			if (p.equals("build") || p.equals(".gradle") || p.equals("localbuild") || p.equals(".android-preview") || p.equals(".cxx")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static void zipInternal(File dir, OutputStream os, boolean skipCaches) throws IOException {
 		ZipOutputStream z = new ZipOutputStream(os);
 		try {
 			ArrayList<File> all = new ArrayList<File>();
 			walk(dir, all, false, 100000);
 			byte[] b = new byte[16384];
 			for (File f : all) {
-				z.putNextEntry(new ZipEntry(rel(dir, f).replace(File.separatorChar, '/')));
+				String relPath = rel(dir, f).replace(File.separatorChar, '/');
+				if (skipCaches && shouldSkipForZip(relPath)) continue;
+				z.putNextEntry(new ZipEntry(relPath));
 				InputStream in = new BufferedInputStream(new FileInputStream(f));
 				try {
 					int r;
@@ -303,9 +325,11 @@ final class Fs {
 			ArrayList<File> dirs = new ArrayList<File>();
 			walk(dir, dirs, true, 100000);
 			for (File d : dirs) {
+				String relPath = rel(dir, d).replace(File.separatorChar, '/');
+				if (skipCaches && shouldSkipForZip(relPath)) continue;
 				File[] c = d.listFiles();
 				if (c == null || c.length == 0) {
-					z.putNextEntry(new ZipEntry(rel(dir, d).replace(File.separatorChar, '/') + "/"));
+					z.putNextEntry(new ZipEntry(relPath + "/"));
 					z.closeEntry();
 				}
 			}

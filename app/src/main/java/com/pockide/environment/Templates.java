@@ -29,7 +29,12 @@ final class Templates {
 			"Android Kotlin",
 			"Android Java + Kotlin",
 			"Jetpack Compose",
-			"Basic Views (Kotlin)"
+			"Basic Views (Kotlin)",
+			"Music Player",
+			"Calendar App",
+			"Notes App",
+			"Expression Compiler",
+			"Calculator App"
 	};
 
 	static final String[] DESC = {
@@ -46,7 +51,12 @@ final class Templates {
 			"Pure Kotlin AppCompatActivity starter with interactive counter UI",
 			"Mixed MainActivity.kt calling Java GreetingHelper for interop",
 			"Material 3 Compose UI with ComponentActivity, AppTheme & @Preview",
-			"Empty Views Activity in Kotlin with XML layout & MaterialButton"
+			"Empty Views Activity in Kotlin with XML layout & MaterialButton",
+			"Playlist, seek bar, play/pause timer, shuffle & repeat controls",
+			"Month grid, date selector & persistent events stored locally",
+			"Searchable notes with category tags, pinning & JSON persistence",
+			"Real lexer, AST parser, stack bytecode emitter & VM evaluator",
+			"Dark-mode calculator with expression parser and instant results"
 	};
 
 	private static final String[] BADGES = {
@@ -63,7 +73,12 @@ final class Templates {
 			"Kotlin · Views",
 			"Java + Kotlin",
 			"Kotlin · Compose",
-			"Kotlin · Views"
+			"Kotlin · Views",
+			"Java · Media App",
+			"Java · Planner",
+			"Java · Productivity",
+			"Java · Compiler",
+			"Java · Utility"
 	};
 
 	private static final String[] HIGHLIGHTS = {
@@ -80,12 +95,17 @@ final class Templates {
 			"AppCompatActivity · Tap counter · Kotlin 2.0",
 			"MainActivity.kt + GreetingHelper.java interop",
 			"Compose BOM · Material 3 · AppTheme · No XML",
-			"AppCompatActivity · MaterialButton · activity_main.xml"
+			"AppCompatActivity · MaterialButton · activity_main.xml",
+			"Track queue · SeekBar · Handler playback · Shuffle/Repeat",
+			"Interactive month grid · Event dialog · SharedPreferences",
+			"Search · Tags · Pin to top · SharedPreferences JSON",
+			"Lexer.java · Recursive-descent AST · Stack VM bytecode",
+			"Expression parser · Keypad grid · Dark Material UI"
 	};
 
-	/** Curated display order placing core Android UI starters first without altering canonical indices. */
+	/** Curated display order placing featured apps & core starters first without altering canonical indices. */
 	private static final int[] DISPLAY_ORDER = {
-			6, 13, 12, 7, 8, 9, 10, 11, 0, 1, 2, 3, 4, 5
+			6, 13, 12, 14, 15, 16, 17, 18, 7, 8, 9, 10, 11, 0, 1, 2, 3, 4, 5
 	};
 
 	static int[] displayOrder() {
@@ -136,7 +156,7 @@ final class Templates {
 		switch (i) {
 			case 0:
 				return new String[][]{
-					{"index.html", "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>My Site</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <h1 id=\"title\">Hello, PocketSyntax!</h1>\n  <button id=\"btn\">Tap me</button>\n  <script src=\"script.js\"></script>\n</body>\n</html>\n"},
+					{"index.html", "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>My Site</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <h1 id=\"title\">Hello, Pocket IDE!</h1>\n  <button id=\"btn\">Tap me</button>\n  <script src=\"script.js\"></script>\n</body>\n</html>\n"},
 					{"style.css", "body {\n  font-family: sans-serif;\n  text-align: center;\n  padding: 2rem;\n}\n\nbutton {\n  padding: 0.6rem 1.2rem;\n  font-size: 1rem;\n}\n"},
 					{"script.js", "document.getElementById('btn').addEventListener('click', function () {\n  console.log('button clicked');\n  document.getElementById('title').textContent = 'It works!';\n});\n"}};
 			case 1:

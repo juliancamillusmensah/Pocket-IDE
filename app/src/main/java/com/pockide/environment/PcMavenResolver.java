@@ -835,7 +835,7 @@ final class PcMavenResolver {
         HttpURLConnection con = (HttpURLConnection) new URL(address).openConnection();
         con.setConnectTimeout(12000);
         con.setReadTimeout(20000);
-        con.setRequestProperty("User-Agent", "PocketSyntax/2.0 MavenResolver");
+        con.setRequestProperty("User-Agent", "PocketIDE/2.20 MavenResolver");
         con.setRequestProperty("Accept-Encoding", "identity");
         return con;
     }

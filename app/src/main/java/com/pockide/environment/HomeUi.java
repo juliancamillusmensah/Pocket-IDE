@@ -59,6 +59,10 @@ final class HomeUi {
 		Integer count(File f);
 
 		void info(String title, String message);
+
+		void openLesson(LearnCatalog.Track track, LearnCatalog.Lesson lesson);
+
+		void openTemplate(int templateIndex);
 	}
 
 	/** Sidebar links. Leave the address empty to hide a link. */
@@ -66,6 +70,26 @@ final class HomeUi {
 
 	/** Newest first: {version, notes}. */
 	static final String[][] CHANGELOG = {
+			{"2.23", "- Adaptive Tablet & Landscape Workspace: persistent docked File Explorer sidebar, clickable breadcrumb path bar, draggable split-pane resize handles (double-tap resets 50/50), tab pinning & Close-Others protection\n"
+					+ "- Code Navigation & Cleanup: grouped Find All References sheet, Unused Imports & Dead-Code analyzer with 1-tap cleanup, per-file Git commit history & diff restore, and inline Find bar with live highlights & match counter\n"
+					+ "- Hardware Keyboard Shortcuts: categorized Keyboard Shortcuts & Quick Actions overlay with 1-tap command execution\n"
+					+ "- New Developer Utilities: Drawable & SVG Asset Browser with image/Vector XML creator, Build Cache & Storage Cleaner, JSON & SQLite File Viewer, and instant JavaScript Console Runner alongside Java & Kotlin"},
+			{"2.22", "- AI Studio & Smart Build Fixing: inline AI actions (Explain, Refactor, Fix Bugs, Write Tests, Docs, Convert Java↔Kotlin), multi-file task planner, live Regex tester & snippet creator, plus structured ECJ/Kotlinc/aapt2/D8 auto-fix prompts\n"
+					+ "- Android Builder Studios: Adaptive App Icon & Splash Generator (XML + PNG mipmaps), Visual AndroidManifest & Permissions Editor, and Live Material 3 Theme Studio with WCAG contrast & XML/Compose export\n"
+					+ "- Developer Tools: Interactive REST API Tester (with Copy as Kotlin code) and APK Inspector (DEX, ABIs, resources, signature & searchable entries)\n"
+					+ "- Editor, Runner & Git Polish: interactive stdin & run history for Console Runner, rainbow brackets, floating sticky scope header, error scrollbar markers, project-wide TODO/FIXME tracker, pre-commit secret scan & 1-tap .gitignore templates"},
+			{"2.21", "- Floating Editor Experience: inline autocomplete popup anchored near cursor, parameter hints & quick docs, and quick-fix lightbulb button on error lines\n"
+					+ "- Custom Snippets Manager: save reusable per-language snippets with $0 cursor placeholders shown at the top of autocomplete\n"
+					+ "- Docked Live Web Preview: side-by-side / stacked auto-reloading HTML, CSS & JS preview with error badge and console toggle\n"
+					+ "- Instant Console Runner: run Java & Kotlin files on-device with live stdout/stderr, timing, Re-run, and Copy Output\n"
+					+ "- Learn Hub Pro: added Jetpack Compose & Android UI tracks (8 tracks / 32 lessons), end-of-lesson quizzes, auto-checked coding challenges, guided mini-app walkthroughs, XP, daily streaks & achievement badges"},
+			{"2.20", "- Rebranded to Pocket IDE (package com.pocketide.julian) with refreshed Liquid Glass Home & Learn cards\n"
+					+ "- Smart Live Autocomplete: dot-access member suggestions (console., document., list., Log., R.), 1-char typing triggers, XML snippets & fuzzy class matching\n"
+					+ "- Rich App & Compiler Templates: added Music Player, Calendar App, Notes App, Expression Compiler (Lexer + AST + Stack VM), and Calculator App\n"
+					+ "- Built-in Learn Hub: 24 interactive lessons across Kotlin, Java, HTML, CSS, JavaScript & Python with progress tracking and Try in Editor"},
+			{"2.19", "- Kotlin On-Device Fix: added -no-jdk for ART, deduplicated shaded compiler JARs, preserved META-INF/services, added cache fingerprinting & Gradle jvmTarget detection\n"
+					+ "- Simple New Project UI: animated live template preview card, quick-start name suggestions & collapsible advanced Android options\n"
+					+ "- Reliable ZIP Import & Export: background ZIP import/export defaulting to standard .zip archives while skipping build caches"},
 			{"2.18", "- Maven BOM & Version Catalog: on-device builds now resolve platform(...) BOMs, parent POM inheritance, Gradle variables, and gradle/libs.versions.toml\n"
 					+ "- Compose Compiler Plugin: install kotlin-compose-compiler from Build Tools Manager to compile @Composable Kotlin code locally\n"
 					+ "- Visual Dependency Manager: inspect declared libs, add 1-tap Compose/Android presets, or search Maven Central & Google Maven\n"
@@ -114,7 +138,7 @@ final class HomeUi {
 					+ "- GitHub builds send a big project as one zip, retry when the connection drops and only re-send changed files"},
 	};
 
-	private static final int TAB_HOME = 0, TAB_PROJECTS = 1, TAB_TEMPLATES = 2;
+	private static final int TAB_HOME = 0, TAB_PROJECTS = 1, TAB_TEMPLATES = 2, TAB_LEARN = 3;
 	/** Tab that stays selected while the screen is rebuilt (theme change, closing a project). */
 	private static int lastTab;
 
@@ -138,6 +162,7 @@ final class HomeUi {
 	private int drawerW;
 	private int templateCat = Templates.CAT_ALL;
 	private String query = "";
+	private LearnSheetUi learnUi;
 
 	HomeUi(Activity act, VTheme th, File base, Host host) {
 		this.act = act;
@@ -312,7 +337,10 @@ final class HomeUi {
 		listBox = null;
 		searchBox = null;
 		tabHolder.removeAllViews();
-		View page = tab == TAB_HOME ? homeTab() : tab == TAB_PROJECTS ? projectsTab() : templatesTab();
+		View page = tab == TAB_HOME ? homeTab()
+				: tab == TAB_PROJECTS ? projectsTab()
+				: tab == TAB_TEMPLATES ? templatesTab()
+				: learnTab();
 		tabHolder.addView(page, new FrameLayout.LayoutParams(-1, -1));
 		styleNav();
 		if (focusSearch && searchBox != null) {
@@ -422,7 +450,7 @@ final class HomeUi {
 		actions.addView(actionCard(Ic.PLUS, "New Project", "Pick a template & start", true, v -> host.newProject(Templates.DEFAULT_ANDROID, false)), new LinearLayout.LayoutParams(0, dp(116), 1f));
 		LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(0, dp(116), 1f);
 		rl.leftMargin = dp(12);
-		actions.addView(actionCard(Ic.HISTORY, "Restore", "ZIP or .poc backup", false, v -> host.importZip()), rl);
+		actions.addView(actionCard(Ic.HISTORY, "Import ZIP", "Open .zip or .poc project", false, v -> host.importZip()), rl);
 		col.addView(actions, lp(-1, -2, dp(22)));
 
 		LinearLayout cloneCard = row();
@@ -437,6 +465,32 @@ final class HomeUi {
 		cloneCard.addView(icon(Ic.ARROW, 18, th.accent));
 		cloneCard.setOnClickListener(v -> host.cloneGitHub());
 		col.addView(cloneCard, lp(-1, -2, dp(10)));
+
+		// Learn Coding banner card with live progress
+		LinearLayout learnCard = row();
+		learnCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+		learnCard.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+				new int[]{VTheme.blend(th.surface, th.accent, 0.16f), th.surface}));
+		learnCard.addView(tile(Ic.SPARK, 20, 40), new LinearLayout.LayoutParams(dp(40), dp(40)));
+		LinearLayout learnMid = column();
+		learnMid.setPadding(dp(12), 0, dp(8), 0);
+		learnMid.addView(text("Learn Kotlin, Java, HTML & more", 15, th.fg, true));
+		int lDone = LearnCatalog.totalCompleted(act);
+		int lTotal = LearnCatalog.totalLessons();
+		int lXp = LearnProgress.xp(act);
+		int lStreak = LearnProgress.streak(act);
+		String lSub = lDone + "/" + lTotal + " lessons";
+		if (lXp > 0) lSub += " · ⚡ " + lXp + " XP";
+		if (lStreak > 0) lSub += " · 🔥 " + lStreak + "d";
+		else lSub += " · Quizzes & live practice";
+		learnMid.addView(text(lSub, 12, th.muted, false));
+		learnCard.addView(learnMid, new LinearLayout.LayoutParams(0, -2, 1f));
+		TextView goBadge = text("LEARN", 10, th.onAccent, true);
+		goBadge.setPadding(dp(9), dp(4), dp(9), dp(4));
+		goBadge.setBackground(orange(rad(10)));
+		learnCard.addView(goBadge);
+		learnCard.setOnClickListener(v -> showTab(TAB_LEARN));
+		col.addView(learnCard, lp(-1, -2, dp(10)));
 
 		// recent projects
 		LinearLayout head = row();
@@ -581,8 +635,28 @@ final class HomeUi {
 		}
 	}
 
+	private View learnTab() {
+		if (learnUi == null) {
+			learnUi = new LearnSheetUi(act, th, new LearnSheetUi.Host() {
+				@Override
+				public void openLessonInEditor(LearnCatalog.Track track, LearnCatalog.Lesson lesson) {
+					host.openLesson(track, lesson);
+				}
+
+				@Override
+				public void openTemplate(int templateIndex) {
+					host.openTemplate(templateIndex);
+				}
+			});
+		}
+		return learnUi.build(topRow(2));
+	}
+
 	private int templateIcon(int idx) {
-		if (idx == 12) return Ic.SPARK;
+		if (idx == 12 || idx == 14) return Ic.SPARK;
+		if (idx == 17) return Ic.TERMINAL;
+		if (idx == 15 || idx == 16) return Ic.HISTORY;
+		if (idx == 18) return Ic.GRID;
 		if (Templates.isAndroid(idx)) return Ic.CODE;
 		int cat = Templates.categoryOf(idx);
 		if (cat == Templates.CAT_WEB) return Ic.EXTERNAL;
@@ -718,30 +792,31 @@ final class HomeUi {
 
 		LinearLayout n = new LinearLayout(act);
 		n.setPadding(dp(8), dp(8), dp(8), dp(8));
-		String[] names = {"Home", "Projects", "Templates"};
-		int[] kinds = {Ic.HOME, Ic.GRID, Ic.BOX};
-		navIcons = new ImageView[3];
-		navLabels = new TextView[3];
-		navPills = new View[3];
-		for (int i = 0; i < 3; i++) {
+		String[] names = {"Home", "Projects", "Templates", "Learn"};
+		int[] kinds = {Ic.HOME, Ic.GRID, Ic.BOX, Ic.SPARK};
+		navIcons = new ImageView[4];
+		navLabels = new TextView[4];
+		navPills = new View[4];
+		for (int i = 0; i < 4; i++) {
 			final int tab = i;
 			LinearLayout item = column();
 			item.setGravity(Gravity.CENTER_HORIZONTAL);
+			item.setMinimumHeight(dp(48));
 			item.setBackground(ripple(0, dp(16), 0));
 
 			FrameLayout pill = new FrameLayout(act);
-			navIcons[i] = icon(kinds[i], 22, th.muted);
-			pill.addView(navIcons[i], new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+			navIcons[i] = icon(kinds[i], 21, th.muted);
+			pill.addView(navIcons[i], new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
 			navPills[i] = pill;
-			item.addView(pill, new LinearLayout.LayoutParams(dp(62), dp(32)));
+			item.addView(pill, new LinearLayout.LayoutParams(dp(54), dp(30)));
 
 			TextView lab = text(names[i], 11, th.muted, false);
-			lab.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f); // dp, so a big system font cannot break the bar
+			lab.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f); // dp, so a big system font cannot break the bar
 			lab.setSingleLine(true);
 			lab.setGravity(Gravity.CENTER);
 			lab.setIncludeFontPadding(false);
 			navLabels[i] = lab;
-			item.addView(lab, lp(-2, -2, dp(4)));
+			item.addView(lab, lp(-2, -2, dp(3)));
 
 			item.setOnClickListener(v -> {
 				if (tab != lastTab) showTab(tab);
@@ -754,8 +829,8 @@ final class HomeUi {
 
 	private void styleNav() {
 		if (navIcons == null) return;
-		int[] kinds = {Ic.HOME, Ic.GRID, Ic.BOX};
-		for (int i = 0; i < 3; i++) {
+		int[] kinds = {Ic.HOME, Ic.GRID, Ic.BOX, Ic.SPARK};
+		for (int i = 0; i < 4; i++) {
 			boolean on = i == lastTab;
 			navIcons[i].setImageDrawable(new Ic(kinds[i], on ? th.accent : th.muted));
 			navPills[i].setBackground(on ? shape(alpha(th.accent, 0x2E), dp(16), 0) : null);
@@ -820,9 +895,9 @@ final class HomeUi {
 		logo.setBackground(shape(0xFF000000, dp(26), alpha(th.accent, 0x44)));
 		logo.addView(icon(Ic.CODE, 44, th.accent), new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
 		top.addView(logo, new LinearLayout.LayoutParams(dp(86), dp(86)));
-		TextView title = text("PocketSyntax", 22, th.fg, true);
+		TextView title = text("Pocket IDE", 22, th.fg, true);
 		top.addView(title, lp(-2, -2, dp(12)));
-		top.addView(text("Build • Code • Create", 13, th.muted, false), lp(-2, -2, dp(2)));
+		top.addView(text("Build • Code • Learn", 13, th.muted, false), lp(-2, -2, dp(2)));
 
 		top.addView(drawerRow(Ic.HOME, "Home", lastTab == TAB_HOME, v -> {
 			closeDrawer();
@@ -898,7 +973,7 @@ final class HomeUi {
 		LinearLayout foot = row();
 		foot.setGravity(Gravity.CENTER);
 		foot.setPadding(0, dp(12), 0, dp(14));
-		foot.addView(text("PocketSyntax v" + versionName(), 12, th.muted, false));
+		foot.addView(text("Pocket IDE v" + versionName(), 12, th.muted, false));
 		LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(14), dp(14));
 		hlp.leftMargin = dp(8);
 		foot.addView(icon(Ic.HEART, 14, th.muted), hlp);
@@ -924,7 +999,7 @@ final class HomeUi {
 	}
 
 	private void changelogSheet() {
-		Sheet s = new Sheet(act, th).title("Changelog", "What's new in PocketSyntax");
+		Sheet s = new Sheet(act, th).title("Changelog", "What's new in Pocket IDE");
 		for (String[] c : CHANGELOG) {
 			LinearLayout card = column();
 			card.setPadding(dp(16), dp(14), dp(16), dp(12));
@@ -970,7 +1045,7 @@ final class HomeUi {
 	}
 
 	private void infoSheet() {
-		Sheet s = new Sheet(act, th).title("App Info", "PocketSyntax");
+		Sheet s = new Sheet(act, th).title("App Info", "Pocket IDE");
 		LinearLayout card = column();
 		card.setBackground(shape(th.surface, rad(18), th.border));
 		card.addView(kvRow("Version", versionName(), false));

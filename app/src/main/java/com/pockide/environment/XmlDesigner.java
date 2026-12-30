@@ -305,11 +305,11 @@ final class XmlDesigner extends ContextWrapper {
         lpLogo.rightMargin = dp(4);
         top.addView(logo, lpLogo);
 
-        TextView title = label("PocketSyntax\nVisual Designer", 11, th.muted);
+        TextView title = label("Pocket IDE\nVisual Designer", 11, th.muted);
         SpannableString ts = new SpannableString(title.getText());
-        ts.setSpan(new RelativeSizeSpan(1.25f), 0, 12, 0);
-        ts.setSpan(new ForegroundColorSpan(th.fg), 0, 12, 0);
-        ts.setSpan(new StyleSpan(Typeface.BOLD), 0, 12, 0);
+        ts.setSpan(new RelativeSizeSpan(1.25f), 0, 10, 0);
+        ts.setSpan(new ForegroundColorSpan(th.fg), 0, 10, 0);
+        ts.setSpan(new StyleSpan(Typeface.BOLD), 0, 10, 0);
         title.setText(ts);
         title.setPadding(dp(6), 0, 0, 0);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));

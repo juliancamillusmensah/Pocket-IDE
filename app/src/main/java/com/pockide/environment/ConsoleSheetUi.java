@@ -355,7 +355,7 @@ final class ConsoleSheetUi {
 	private void copyText(String text) {
 		ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
 		if (cm != null) {
-			cm.setPrimaryClip(ClipData.newPlainText("PocketSyntax Log", text));
+			cm.setPrimaryClip(ClipData.newPlainText("Pocket IDE Log", text));
 			toast("Copied to clipboard");
 		}
 	}

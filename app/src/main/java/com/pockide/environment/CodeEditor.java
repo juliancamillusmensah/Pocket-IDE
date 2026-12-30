@@ -126,6 +126,14 @@ public class CodeEditor extends EditText {
 	private int matchA = -1, matchB = -1;
 	private int version;
 	private long lastEdit;
+	private static final class SearchSpan extends android.text.style.BackgroundColorSpan {
+		SearchSpan(int color) {
+			super(color);
+		}
+	}
+
+	private final ArrayList<int[]> searchHits = new ArrayList<int[]>();
+	private int searchIdx = -1;
 	private float downX, downY;
 	private boolean gutterTouch, moved;
 	private final Handler h = new Handler(Looper.getMainLooper());
@@ -217,10 +225,11 @@ public class CodeEditor extends EditText {
 			@Override
 			public boolean onCreateActionMode(ActionMode mode, Menu menu) {
 				menu.add(0, 9001, 0, "Expand");
-				menu.add(0, 9004, 1, "Jump to def");
-				menu.add(0, 9005, 2, "Rename");
-				menu.add(0, 9002, 3, "Comment");
-				menu.add(0, 9003, 4, "Dup line");
+				menu.add(0, 9006, 1, "AI Actions");
+				menu.add(0, 9004, 2, "Jump to def");
+				menu.add(0, 9005, 3, "Rename");
+				menu.add(0, 9002, 4, "Comment");
+				menu.add(0, 9003, 5, "Dup line");
 				return true;
 			}
 
@@ -234,6 +243,10 @@ public class CodeEditor extends EditText {
 				switch (item.getItemId()) {
 					case 9001:
 						expandSelection();
+						return true;
+					case 9006:
+						mode.finish();
+						if (listener != null) listener.onAction("aiactions");
 						return true;
 					case 9004:
 						mode.finish();
@@ -503,10 +516,22 @@ public class CodeEditor extends EditText {
 		}
 		removeHl(e);
 		final VTheme t = th;
+		final int[] rainbow = {0xFFFFD166, 0xFF7DD3FC, 0xFFC084FC, 0xFF6EE7B7};
+		final int[] bDepth = {0};
 		hl.highlight(e, a, b, new Highlighter.Sink() {
 			@Override
 			public void token(int s, int en, int type) {
-				if (t.syn[type] != t.fg) e.setSpan(new HlSpan(t.syn[type]), s, en, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+				int color = t.syn[type];
+				if ((type == Tok.BR0 || type == Tok.BR1 || type == Tok.BR2) && en - s == 1) {
+					char ch = e.charAt(s);
+					if (ch == '(' || ch == '[' || ch == '{') {
+						color = rainbow[Math.abs(bDepth[0]++) % rainbow.length];
+					} else if (ch == ')' || ch == ']' || ch == '}') {
+						bDepth[0] = Math.max(0, bDepth[0] - 1);
+						color = rainbow[Math.abs(bDepth[0]) % rainbow.length];
+					}
+				}
+				if (color != t.fg) e.setSpan(new HlSpan(color), s, en, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
 			}
 		});
 		hlFrom = a;
@@ -572,7 +597,7 @@ public class CodeEditor extends EditText {
 	private void suggestNow() {
 		if (listener == null || loading) return;
 		int s = getSelectionStart();
-		boolean recent = SystemClock.uptimeMillis() - lastEdit < 2500;
+		boolean recent = SystemClock.uptimeMillis() - lastEdit < 3000;
 		if (!recent || s != getSelectionEnd() || !extras.isEmpty() || lang == Lang.PLAIN || lang == Lang.MD || lang == Lang.JSON) {
 			listener.onSuggest(new ArrayList<Complete.Item>(), 0);
 			return;
@@ -581,13 +606,27 @@ public class CodeEditor extends EditText {
 		int i = s;
 		while (i > 0 && isWordChar(t.charAt(i - 1))) i--;
 		int len = s - i;
-		boolean afterLt = i > 0 && t.charAt(i - 1) == '<';
-		int min = afterLt ? 1 : 2;
-		if (len < min || (len > 0 && Character.isDigit(t.charAt(i)))) {
+		if (len > 0 && Character.isDigit(t.charAt(i))) {
 			listener.onSuggest(new ArrayList<Complete.Item>(), 0);
 			return;
 		}
 		String prefix = t.subSequence(i, s).toString();
+		// Dot-access member completion (e.g. console., document., list.ad)
+		if (i > 0 && t.charAt(i - 1) == '.' && lang != Lang.XML && lang != Lang.HTML && lang != Lang.CSS) {
+			int rEnd = i - 1;
+			int rStart = rEnd;
+			while (rStart > 0 && (Character.isJavaIdentifierPart(t.charAt(rStart - 1)) || t.charAt(rStart - 1) == '_')) rStart--;
+			String receiver = rEnd > rStart ? t.subSequence(rStart, rEnd).toString() : "";
+			ArrayList<Complete.Item> mems = Complete.suggestMembers(lang, receiver, prefix, 14);
+			listener.onSuggest(mems, len);
+			return;
+		}
+		boolean afterLt = i > 0 && t.charAt(i - 1) == '<';
+		int min = (afterLt || lang == Lang.HTML || lang == Lang.XML || lang == Lang.JAVA || lang == Lang.KOTLIN || lang == Lang.JS || lang == Lang.TS || lang == Lang.PY || lang == Lang.CSS) ? 1 : 2;
+		if (len < min) {
+			listener.onSuggest(new ArrayList<Complete.Item>(), 0);
+			return;
+		}
 		listener.onSuggest(Complete.suggest(lang, prefix, words, projectSymbols, 14), len);
 	}
 
@@ -599,8 +638,8 @@ public class CodeEditor extends EditText {
 		int s = Math.max(0, caret - prefixLen);
 		String ins = it.insert;
 		int caretAt = -1;
-		if (it.kind == Complete.SNIPPET) {
-			if (s > 0 && e.charAt(s - 1) == '<' && ins.startsWith("<")) s--;
+		if (it.kind == Complete.SNIPPET || it.kind == Complete.MEMBER) {
+			if (it.kind == Complete.SNIPPET && s > 0 && e.charAt(s - 1) == '<' && ins.startsWith("<")) s--;
 			int ls = s;
 			while (ls > 0 && e.charAt(ls - 1) != '\n') ls--;
 			int k = ls;
@@ -632,6 +671,59 @@ public class CodeEditor extends EditText {
 		}
 		setSelection(Math.max(0, Math.min(e.length(), finalCaret)));
 		if (listener != null) listener.onSuggest(new ArrayList<Complete.Item>(), 0);
+	}
+
+	/** Returns [x, topY, bottomY] of the caret relative to the given ancestor view, or null if unavailable. */
+	int[] caretRectIn(android.view.View ancestor) {
+		Layout lay = getLayout();
+		if (lay == null || ancestor == null) return null;
+		int off = Math.max(0, Math.min(getSelectionStart(), getText().length()));
+		int line = lay.getLineForOffset(off);
+		float px = lay.getPrimaryHorizontal(off) + getTotalPaddingLeft() - getScrollX();
+		int top = lay.getLineTop(line) + getTotalPaddingTop() - getScrollY();
+		int bot = lay.getLineBottom(line) + getTotalPaddingTop() - getScrollY();
+		int[] me = new int[2];
+		int[] anc = new int[2];
+		getLocationInWindow(me);
+		ancestor.getLocationInWindow(anc);
+		int rx = Math.round(me[0] - anc[0] + px);
+		int rTop = me[1] - anc[1] + top;
+		int rBot = me[1] - anc[1] + bot;
+		if (rBot < 0 || rTop > ancestor.getHeight()) return null;
+		return new int[]{rx, rTop, rBot};
+	}
+
+	/** Returns the highest-priority diagnostic on the caret's current line (preferring fixable issues). */
+	Diag.Issue issueOnCaretLine() {
+		if (issues == null || issues.isEmpty()) return null;
+		int line1 = caretLine1();
+		Diag.Issue best = null;
+		for (Diag.Issue is : issues) {
+			if (is.line != line1) continue;
+			if (best == null || (is.hasFix() && !best.hasFix()) || (!is.isWarning() && best.isWarning())) {
+				best = is;
+			}
+		}
+		return best;
+	}
+
+	int caretLine1() {
+		CharSequence t = getText();
+		int pos = Math.max(0, Math.min(getSelectionStart(), t.length()));
+		int line = 1;
+		for (int i = 0; i < pos; i++) if (t.charAt(i) == '\n') line++;
+		return line;
+	}
+
+	boolean applyQuickFix(Diag.Issue is) {
+		if (is == null || !is.hasFix()) return false;
+		Editable e = getText();
+		if (is.fixStart < 0 || is.fixEnd > e.length() || is.fixStart > is.fixEnd) return false;
+		ensureUnfolded();
+		e.replace(is.fixStart, is.fixEnd, is.fixText);
+		setSelection(Math.max(0, Math.min(e.length(), is.fixStart + is.fixText.length())));
+		scheduleIdle(120);
+		return true;
 	}
 
 	// ------------------------------------------------------------------ folding
@@ -844,6 +936,53 @@ public class CodeEditor extends EditText {
 				c.drawPath(tmpPath, pFill);
 			}
 		}
+		// Right-edge error & warning scrollbar marker ticks
+		if (!issues.isEmpty() && lay.getLineCount() > 0 && hh > 0) {
+			float totalLines = Math.max(1f, totalLines());
+			float markW = dp(5);
+			float markX = sx + w - markW - dp(1);
+			for (Diag.Issue is : issues) {
+				float frac = Math.max(0f, Math.min(1f, (is.line - 1) / totalLines));
+				float my = sy + frac * Math.max(1f, hh - dp(4));
+				pFill.setColor(is.isWarning() ? th.warn : th.error);
+				c.drawRect(markX, my, markX + markW, my + dp(3), pFill);
+			}
+		}
+		// Subtle floating sticky scope header when scrolled past a class/function declaration
+		if (sy > dp(28) && t.length() > 0) {
+			int topLn = Math.max(0, lineOf(lay.getLineStart(l1)));
+			String scope = findStickyHeader(t, topLn);
+			if (scope != null && !scope.isEmpty()) {
+				float hdrH = dp(20);
+				pFill.setColor((th.bar & 0x00FFFFFF) | 0xE6000000);
+				c.drawRect(sx + gutterW, sy, sx + w, sy + hdrH, pFill);
+				pFill.setColor(th.border);
+				c.drawRect(sx + gutterW, sy + hdrH - 1, sx + w, sy + hdrH, pFill);
+				pNum.setTextAlign(Paint.Align.LEFT);
+				pNum.setColor(th.accent);
+				String clipped = scope.length() > 54 ? scope.substring(0, 53) + "…" : scope;
+				c.drawText(clipped, sx + gutterW + dp(8), sy + hdrH - dp(6), pNum);
+				pNum.setTextAlign(Paint.Align.RIGHT);
+			}
+		}
+	}
+
+	private String findStickyHeader(CharSequence t, int fromLine) {
+		int start = Math.max(0, fromLine - 1);
+		int limit = Math.max(0, start - 90);
+		for (int ln = start; ln >= limit; ln--) {
+			int s = lineStartOff(ln);
+			int e = lineEndOff(ln);
+			if (e <= s || e > t.length()) continue;
+			String line = t.subSequence(s, e).toString().trim();
+			if (line.startsWith("class ") || line.startsWith("public class ") || line.startsWith("final class ")
+					|| line.startsWith("data class ") || line.startsWith("object ") || line.startsWith("interface ")
+					|| line.startsWith("fun ") || line.startsWith("private fun ") || line.startsWith("override fun ")
+					|| line.startsWith("def ") || line.startsWith("function ")) {
+				return line.replace("{", "").trim();
+			}
+		}
+		return null;
 	}
 
 	private void drawBox(Canvas c, Layout lay, int off, int top, int left) {
@@ -1066,15 +1205,22 @@ public class CodeEditor extends EditText {
 					if (listener != null) listener.onAction("run");
 					return true;
 				case KeyEvent.KEYCODE_F:
-					if (listener != null) listener.onAction("find");
+					if (listener != null) listener.onAction(ev.isShiftPressed() ? "findproject" : "find");
 					return true;
 				case KeyEvent.KEYCODE_K:
 					if (ev.isShiftPressed()) {
 						deleteLine();
 						return true;
+					} else if (listener != null) {
+						listener.onAction("ai");
+						return true;
 					}
 					break;
 			}
+		}
+		if (ev.isAltPressed() && keyCode == KeyEvent.KEYCODE_ENTER) {
+			if (listener != null) listener.onAction("jumpdef");
+			return true;
 		}
 		if (ev.isAltPressed() && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
 			moveLine(-1);
@@ -1847,5 +1993,68 @@ public class CodeEditor extends EditText {
 	String selectedText() {
 		int s = getSelectionStart(), e = getSelectionEnd();
 		return s == e ? "" : getText().subSequence(Math.min(s, e), Math.max(s, e)).toString();
+	}
+
+	int setSearchHighlight(String query, boolean regex, boolean caseSensitive, boolean wholeWord) {
+		Editable e = getText();
+		SearchSpan[] old = e.getSpans(0, e.length(), SearchSpan.class);
+		for (int i = old.length - 1; i >= 0; i--) e.removeSpan(old[i]);
+		searchHits.clear();
+		searchIdx = -1;
+		if (query == null || query.isEmpty()) return 0;
+		try {
+			java.util.regex.Pattern pat = Fs.pattern(query, regex, caseSensitive, wholeWord);
+			java.util.regex.Matcher m = pat.matcher(e.toString());
+			int caret = getSelectionStart();
+			while (m.find() && searchHits.size() < 500) {
+				if (m.end() <= m.start()) break;
+				int idx = searchHits.size();
+				searchHits.add(new int[]{m.start(), m.end()});
+				if (searchIdx < 0 && m.start() >= caret) searchIdx = idx;
+			}
+			if (!searchHits.isEmpty() && searchIdx < 0) searchIdx = 0;
+			for (int i = 0; i < searchHits.size(); i++) {
+				int[] r = searchHits.get(i);
+				int col = (i == searchIdx) ? ((th.accent & 0x00FFFFFF) | 0x88000000) : 0x44FACC15;
+				e.setSpan(new SearchSpan(col), r[0], r[1], Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+			}
+		} catch (Exception ignored) {}
+		return searchHits.size();
+	}
+
+	int searchMatchCount() {
+		return searchHits.size();
+	}
+
+	int searchCurrentIndex() {
+		return searchHits.isEmpty() ? 0 : (searchIdx + 1);
+	}
+
+	boolean jumpSearchMatch(int delta) {
+		if (searchHits.isEmpty()) return false;
+		int n = searchHits.size();
+		searchIdx = ((searchIdx < 0 ? 0 : searchIdx) + delta + n) % n;
+		int[] target = searchHits.get(searchIdx);
+		Editable e = getText();
+		SearchSpan[] old = e.getSpans(0, e.length(), SearchSpan.class);
+		for (int i = old.length - 1; i >= 0; i--) e.removeSpan(old[i]);
+		for (int i = 0; i < searchHits.size(); i++) {
+			int[] r = searchHits.get(i);
+			if (r[1] <= e.length()) {
+				int col = (i == searchIdx) ? ((th.accent & 0x00FFFFFF) | 0x88000000) : 0x44FACC15;
+				e.setSpan(new SearchSpan(col), r[0], r[1], Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+			}
+		}
+		setSelection(Math.min(target[0], e.length()), Math.min(target[1], e.length()));
+		bringToView(target[0]);
+		return true;
+	}
+
+	void clearSearchHighlight() {
+		Editable e = getText();
+		SearchSpan[] old = e.getSpans(0, e.length(), SearchSpan.class);
+		for (int i = old.length - 1; i >= 0; i--) e.removeSpan(old[i]);
+		searchHits.clear();
+		searchIdx = -1;
 	}
 }

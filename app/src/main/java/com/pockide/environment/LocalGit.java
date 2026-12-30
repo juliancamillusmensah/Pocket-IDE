@@ -206,6 +206,32 @@ final class LocalGit {
 		return out;
 	}
 
+	/** Commits on the active branch where relPath was created or changed, newest first. */
+	static List<Commit> fileHistory(File project, String relPath) {
+		ArrayList<Commit> out = new ArrayList<Commit>();
+		if (project == null || relPath == null || relPath.isEmpty()) return out;
+		List<Commit> all = history(project);
+		if (all.isEmpty()) return out;
+		JSONObject m = readMeta(project);
+		Map<String, Commit> byId = m == null ? Collections.<String, Commit>emptyMap() : parseCommits(m);
+		for (Commit c : all) {
+			String curH = c.files.get(relPath);
+			Commit parent = c.parent != null && !c.parent.isEmpty() ? byId.get(c.parent) : null;
+			String prevH = parent == null ? null : parent.files.get(relPath);
+			if (curH == null && prevH == null) continue;
+			if (curH != null && curH.equals(prevH)) continue;
+			out.add(c);
+		}
+		return out;
+	}
+
+	/** Reads a commit's version of relPath as UTF-8 text (empty if not present). */
+	static String commitFileText(File project, Commit commit, String relPath) {
+		if (project == null || commit == null || relPath == null) return "";
+		String h = commit.files.get(relPath);
+		return h == null ? "" : readBlobText(project, h);
+	}
+
 	static void createBranch(File project, String name, boolean switchTo) throws Exception {
 		String clean = safeBranch(name);
 		if (clean.length() == 0) throw new IllegalArgumentException("Enter a valid branch name");

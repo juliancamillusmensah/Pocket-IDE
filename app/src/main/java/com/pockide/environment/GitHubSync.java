@@ -547,7 +547,7 @@ final class GitHubSync {
 			throw new IllegalStateException("Resolve all conflicts (" + plan.unresolvedConflictCount() + ") before pushing");
 		}
 		String msg = commitMessage == null ? "" : commitMessage.trim();
-		if (msg.length() == 0) msg = "PocketSyntax sync to " + plan.branch;
+		if (msg.length() == 0) msg = "Pocket IDE sync to " + plan.branch;
 
 		ArrayList<SyncItem> toPush = new ArrayList<SyncItem>();
 		for (SyncItem it : plan.items) {
@@ -794,7 +794,7 @@ final class GitHubSync {
 		HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
 		c.setConnectTimeout(15000);
 		c.setReadTimeout(45000);
-		c.setRequestProperty("User-Agent", "PocketSyntax");
+		c.setRequestProperty("User-Agent", "PocketIDE");
 		if (token != null && token.length() > 0) {
 			c.setRequestProperty("Authorization", "Bearer " + token);
 		}

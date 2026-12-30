@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
  * keywords, and words found in the open document.
  */
 final class Complete {
-	static final int SNIPPET = 0, KEYWORD = 1, WORD = 2, SYMBOL = 3, CLASS = 4;
+	static final int SNIPPET = 0, KEYWORD = 1, WORD = 2, SYMBOL = 3, CLASS = 4, MEMBER = 5;
 
 	static final class Item {
 		final String label, insert;
@@ -90,43 +90,99 @@ final class Complete {
 		sn("java", "log", "Log.d(\"TAG\", \"$0\");");
 		sn("java", "onclick", "view.setOnClickListener(new View.OnClickListener() {\n\t@Override\n\tpublic void onClick(View v) {\n\t\t$0\n\t}\n});");
 		sn("java", "switch", "switch ($0) {\n\tcase 1:\n\t\tbreak;\n\tdefault:\n\t\tbreak;\n}");
+		sn("java", "psvm", "public static void main(String[] args) {\n\t$0\n}");
+		sn("java", "list", "List<String> $0 = new ArrayList<>();");
+		sn("java", "map", "Map<String, String> $0 = new HashMap<>();");
+		sn("java", "prefs", "SharedPreferences prefs = getSharedPreferences(\"$0\", MODE_PRIVATE);");
+		sn("java", "intent", "Intent intent = new Intent(this, $0.class);\nstartActivity(intent);");
+		sn("java", "runnable", "new Runnable() {\n\t@Override\n\tpublic void run() {\n\t\t$0\n\t}\n}");
+		sn("java", "find", "findViewById(R.id.$0)");
 		sn("kotlin", "main", "fun main() {\n\t$0\n}");
 		sn("kotlin", "fun", "fun $0() {\n\t\n}");
 		sn("kotlin", "println", "println($0)");
+		sn("kotlin", "val", "val $0 = ");
+		sn("kotlin", "var", "var $0 = ");
 		sn("kotlin", "for", "for (i in 0 until $0) {\n\t\n}");
+		sn("kotlin", "foreach", "for (item in $0) {\n\t\n}");
 		sn("kotlin", "if", "if ($0) {\n\t\n}");
 		sn("kotlin", "ifelse", "if ($0) {\n\t\n} else {\n\t\n}");
 		sn("kotlin", "when", "when ($0) {\n\t1 -> {}\n\telse -> {}\n}");
 		sn("kotlin", "class", "class $0 {\n\t\n}");
+		sn("kotlin", "object", "object $0 {\n\t\n}");
+		sn("kotlin", "companion", "companion object {\n\t$0\n}");
 		sn("kotlin", "data", "data class $0(val name: String)");
+		sn("kotlin", "composable", "@Composable\nfun $0() {\n\t\n}");
+		sn("kotlin", "remember", "var $0 by remember { mutableStateOf(\"\") }");
+		sn("kotlin", "launch", "lifecycleScope.launch {\n\t$0\n}");
+		sn("kotlin", "list", "val $0 = mutableListOf<String>()");
+		sn("kotlin", "map", "val $0 = mutableMapOf<String, Any>()");
 		sn("kotlin", "try", "try {\n\t$0\n} catch (e: Exception) {\n\te.printStackTrace()\n}");
 		sn("kotlin", "lateinit", "lateinit var $0: String");
 		sn("kotlin", "toast", "Toast.makeText(this, \"$0\", Toast.LENGTH_SHORT).show()");
+		sn("xml", "LinearLayout", "<LinearLayout\n\tandroid:layout_width=\"match_parent\"\n\tandroid:layout_height=\"wrap_content\"\n\tandroid:orientation=\"vertical\">\n\t$0\n</LinearLayout>");
+		sn("xml", "TextView", "<TextView\n\tandroid:id=\"@+id/$0\"\n\tandroid:layout_width=\"wrap_content\"\n\tandroid:layout_height=\"wrap_content\"\n\tandroid:text=\"Hello\" />");
+		sn("xml", "Button", "<Button\n\tandroid:id=\"@+id/$0\"\n\tandroid:layout_width=\"wrap_content\"\n\tandroid:layout_height=\"wrap_content\"\n\tandroid:text=\"Tap\" />");
+		sn("xml", "MaterialButton", "<com.google.android.material.button.MaterialButton\n\tandroid:id=\"@+id/$0\"\n\tandroid:layout_width=\"wrap_content\"\n\tandroid:layout_height=\"wrap_content\"\n\tandroid:text=\"Action\" />");
+		sn("xml", "MaterialCardView", "<com.google.android.material.card.MaterialCardView\n\tandroid:layout_width=\"match_parent\"\n\tandroid:layout_height=\"wrap_content\"\n\tapp:cardCornerRadius=\"16dp\">\n\t$0\n</com.google.android.material.card.MaterialCardView>");
+		sn("xml", "EditText", "<EditText\n\tandroid:id=\"@+id/$0\"\n\tandroid:layout_width=\"match_parent\"\n\tandroid:layout_height=\"wrap_content\"\n\tandroid:hint=\"Enter text\" />");
+		sn("xml", "ImageView", "<ImageView\n\tandroid:id=\"@+id/$0\"\n\tandroid:layout_width=\"48dp\"\n\tandroid:layout_height=\"48dp\"\n\tandroid:contentDescription=\"Image\" />");
+		sn("xml", "RecyclerView", "<androidx.recyclerview.widget.RecyclerView\n\tandroid:id=\"@+id/$0\"\n\tandroid:layout_width=\"match_parent\"\n\tandroid:layout_height=\"match_parent\" />");
+		sn("xml", "ScrollView", "<ScrollView\n\tandroid:layout_width=\"match_parent\"\n\tandroid:layout_height=\"match_parent\">\n\t$0\n</ScrollView>");
+		sn("xml", "FrameLayout", "<FrameLayout\n\tandroid:layout_width=\"match_parent\"\n\tandroid:layout_height=\"match_parent\">\n\t$0\n</FrameLayout>");
+		sn("xml", "SeekBar", "<SeekBar\n\tandroid:id=\"@+id/$0\"\n\tandroid:layout_width=\"match_parent\"\n\tandroid:layout_height=\"wrap_content\" />");
+		sn("xml", "ProgressBar", "<ProgressBar\n\tandroid:id=\"@+id/$0\"\n\tandroid:layout_width=\"wrap_content\"\n\tandroid:layout_height=\"wrap_content\" />");
+		sn("xml", "FloatingActionButton", "<com.google.android.material.floatingactionbutton.FloatingActionButton\n\tandroid:id=\"@+id/$0\"\n\tandroid:layout_width=\"wrap_content\"\n\tandroid:layout_height=\"wrap_content\" />");
+		sn("xml", "match", "match_parent");
+		sn("xml", "wrap", "wrap_content");
+		sn("xml", "width", "android:layout_width=\"$0\"");
+		sn("xml", "height", "android:layout_height=\"$0\"");
+		sn("xml", "padding", "android:padding=\"$0dp\"");
+		sn("xml", "margin", "android:layout_margin=\"$0dp\"");
+		sn("xml", "id", "android:id=\"@+id/$0\"");
+		sn("xml", "text", "android:text=\"$0\"");
 		sn("js", "log", "console.log($0);");
 		sn("js", "fn", "function $0() {\n\t\n}");
 		sn("js", "arrow", "const $0 = () => {\n\t\n};");
+		sn("js", "const", "const $0 = ;");
+		sn("js", "let", "let $0 = ;");
 		sn("js", "for", "for (let i = 0; i < $0; i++) {\n\t\n}");
 		sn("js", "foreach", "$0.forEach((item) => {\n\t\n});");
 		sn("js", "if", "if ($0) {\n\t\n}");
 		sn("js", "try", "try {\n\t$0\n} catch (err) {\n\tconsole.error(err);\n}");
 		sn("js", "fetch", "fetch($0)\n\t.then((res) => res.json())\n\t.then((data) => console.log(data))\n\t.catch((err) => console.error(err));");
 		sn("js", "qs", "document.querySelector('$0')");
+		sn("js", "id", "document.getElementById('$0')");
 		sn("js", "listener", "$0.addEventListener('click', (e) => {\n\t\n});");
 		sn("js", "timeout", "setTimeout(() => {\n\t$0\n}, 1000);");
 		sn("js", "async", "async function $0() {\n\t\n}");
+		sn("js", "promise", "new Promise((resolve, reject) => {\n\t$0\n});");
+		sn("js", "class", "class $0 {\n\tconstructor() {\n\t\t\n\t}\n}");
 		sn("python", "def", "def $0():\n\t");
 		sn("python", "class", "class $0:\n\tdef __init__(self):\n\t\t");
 		sn("python", "for", "for i in range($0):\n\t");
+		sn("python", "while", "while $0:\n\t");
 		sn("python", "if", "if $0:\n\t");
+		sn("python", "elif", "elif $0:\n\t");
+		sn("python", "with", "with open(\"$0\", \"r\") as f:\n\t");
 		sn("python", "ifmain", "if __name__ == \"__main__\":\n\t$0");
 		sn("python", "try", "try:\n\t$0\nexcept Exception as e:\n\tprint(e)");
 		sn("python", "print", "print($0)");
+		sn("python", "fstr", "f\"{$0}\"");
+		sn("python", "lambda", "lambda $0: ");
 		sn("css", "flex", "display: flex;\nalign-items: center;\njustify-content: center;");
+		sn("css", "col", "display: flex;\nflex-direction: column;\ngap: $0;");
 		sn("css", "grid", "display: grid;\ngrid-template-columns: repeat(3, 1fr);\ngap: 1rem;");
 		sn("css", "center", "margin: 0 auto;\ntext-align: center;");
 		sn("css", "media", "@media (max-width: 600px) {\n\t$0\n}");
 		sn("css", "abs", "position: absolute;\ntop: 0;\nleft: 0;");
 		sn("css", "transition", "transition: all 0.3s ease;");
+		sn("css", "bg", "background: $0;");
+		sn("css", "color", "color: $0;");
+		sn("css", "padding", "padding: $0;");
+		sn("css", "margin", "margin: $0;");
+		sn("css", "radius", "border-radius: $0px;");
+		sn("css", "shadow", "box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);");
+		sn("css", "font", "font-size: $0px;");
 		sn("html", "html5", "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n\t<meta charset=\"UTF-8\">\n\t<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n\t<title>$0</title>\n</head>\n<body>\n\t\n</body>\n</html>");
 		sn("html", "div", "<div>$0</div>");
 		sn("html", "span", "<span>$0</span>");
@@ -143,7 +199,14 @@ final class Complete {
 		sn("html", "table", "<table>\n\t<tr>\n\t\t<td>$0</td>\n\t</tr>\n</table>");
 		sn("html", "h1", "<h1>$0</h1>");
 		sn("html", "h2", "<h2>$0</h2>");
+		sn("html", "header", "<header>\n\t$0\n</header>");
+		sn("html", "nav", "<nav>\n\t$0\n</nav>");
+		sn("html", "main", "<main>\n\t$0\n</main>");
+		sn("html", "footer", "<footer>\n\t$0\n</footer>");
 		sn("html", "section", "<section>\n\t$0\n</section>");
+		sn("html", "canvas", "<canvas id=\"$0\" width=\"320\" height=\"240\"></canvas>");
+		sn("html", "audio", "<audio controls src=\"$0\"></audio>");
+		sn("html", "video", "<video controls src=\"$0\"></video>");
 		sn("c", "main", "int main(void) {\n\t$0\n\treturn 0;\n}");
 		sn("c", "for", "for (int i = 0; i < $0; i++) {\n\t\n}");
 		sn("cpp", "main", "int main() {\n\t$0\n\treturn 0;\n}");
@@ -215,11 +278,21 @@ final class Complete {
 		String lp = prefix.toLowerCase(Locale.ROOT);
 		HashMap<String, Boolean> seen = new HashMap<String, Boolean>();
 
+		// 0. User-defined custom snippets (highest priority)
+		List<SnippetStore.UserSnippet> userSnips = SnippetStore.forLang(lang.id);
+		for (SnippetStore.UserSnippet us : userSnips) {
+			if (us.trigger.toLowerCase(Locale.ROOT).startsWith(lp) && !seen.containsKey(us.trigger)) {
+				String det = us.description.length() > 0 ? us.description : "custom";
+				out.add(new Item(us.trigger, us.body, SNIPPET, det, ""));
+				seen.put(us.trigger, true);
+			}
+		}
+
 		// 1. Language snippets
 		LinkedHashMap<String, String> sm = SNIPS.get(lang.id);
 		if (sm != null) {
 			for (Map.Entry<String, String> e : sm.entrySet()) {
-				if (e.getKey().toLowerCase(Locale.ROOT).startsWith(lp)) {
+				if (e.getKey().toLowerCase(Locale.ROOT).startsWith(lp) && !seen.containsKey(e.getKey())) {
 					out.add(new Item(e.getKey(), e.getValue(), SNIPPET));
 					seen.put(e.getKey(), true);
 				}
@@ -301,9 +374,243 @@ final class Complete {
 		});
 		for (String w : ws) out.add(new Item(w, w, WORD));
 
+		// 6. Fuzzy substring fallback for Android/Java/Kotlin classes when prefix matches leave room
+		if (out.size() < max && lp.length() >= 2 && (lang == Lang.JAVA || lang == Lang.KOTLIN)) {
+			for (Map.Entry<String, String> e : STANDARD_IMPORTS.entrySet()) {
+				if (out.size() >= max) break;
+				String simple = e.getKey();
+				String fqn = e.getValue();
+				if (lang == Lang.JAVA && fqn.startsWith("kotlinx.")) continue;
+				if (!seen.containsKey(simple) && simple.toLowerCase(Locale.ROOT).contains(lp)) {
+					String pkg = fqn.substring(0, fqn.lastIndexOf('.'));
+					out.add(new Item(simple, simple, CLASS, pkg, fqn));
+					seen.put(simple, true);
+				}
+			}
+		}
+
 		if (out.size() > max) return new ArrayList<Item>(out.subList(0, max));
 		if (out.size() == 1 && out.get(0).kind != SNIPPET && out.get(0).kind != CLASS && out.get(0).label.equals(prefix)) out.clear();
 		return out;
+	}
+
+	/** Dot-access member suggestions triggered when the user types e.g. {@code console.}, {@code document.}, or {@code view.}. */
+	static ArrayList<Item> suggestMembers(Lang lang, String receiver, String prefix, int max) {
+		ArrayList<Item> out = new ArrayList<Item>();
+		if (lang == null) return out;
+		String r = receiver == null ? "" : receiver.trim().toLowerCase(Locale.ROOT);
+		String lp = prefix == null ? "" : prefix.toLowerCase(Locale.ROOT);
+		ArrayList<Item> pool = new ArrayList<Item>();
+
+		if (lang == Lang.JS || lang == Lang.TS) {
+			if (r.equals("console")) {
+				addMem(pool, "log()", "log($0)", "Log message");
+				addMem(pool, "warn()", "warn($0)", "Log warning");
+				addMem(pool, "error()", "error($0)", "Log error");
+				addMem(pool, "table()", "table($0)", "Print table");
+			} else if (r.equals("document")) {
+				addMem(pool, "getElementById()", "getElementById('$0')", "Element");
+				addMem(pool, "querySelector()", "querySelector('$0')", "Element");
+				addMem(pool, "querySelectorAll()", "querySelectorAll('$0')", "NodeList");
+				addMem(pool, "createElement()", "createElement('$0')", "Element");
+				addMem(pool, "addEventListener()", "addEventListener('$0', (e) => {\n\t\n})", "void");
+			} else if (r.equals("localstorage") || r.equals("sessionstorage")) {
+				addMem(pool, "getItem()", "getItem('$0')", "string?");
+				addMem(pool, "setItem()", "setItem('$0', '')", "void");
+				addMem(pool, "removeItem()", "removeItem('$0')", "void");
+				addMem(pool, "clear()", "clear()", "void");
+			} else if (r.equals("math")) {
+				addMem(pool, "floor()", "floor($0)", "number");
+				addMem(pool, "round()", "round($0)", "number");
+				addMem(pool, "random()", "random()", "0..1");
+				addMem(pool, "max()", "max($0)", "number");
+				addMem(pool, "min()", "min($0)", "number");
+			} else if (r.equals("json")) {
+				addMem(pool, "parse()", "parse($0)", "any");
+				addMem(pool, "stringify()", "stringify($0)", "string");
+			} else {
+				addMem(pool, "length", "length", "number");
+				addMem(pool, "forEach()", "forEach((item) => {\n\t$0\n})", "void");
+				addMem(pool, "map()", "map((item) => $0)", "Array");
+				addMem(pool, "filter()", "filter((item) => $0)", "Array");
+				addMem(pool, "push()", "push($0)", "number");
+				addMem(pool, "trim()", "trim()", "string");
+				addMem(pool, "addEventListener()", "addEventListener('$0', (e) => {\n\t\n})", "void");
+				addMem(pool, "textContent", "textContent = '$0'", "string");
+				addMem(pool, "innerHTML", "innerHTML = '$0'", "string");
+				addMem(pool, "classList", "classList.toggle('$0')", "DOMTokenList");
+				addMem(pool, "value", "value", "string");
+			}
+		} else if (lang == Lang.PY) {
+			addMem(pool, "append()", "append($0)", "list");
+			addMem(pool, "extend()", "extend($0)", "list");
+			addMem(pool, "pop()", "pop($0)", "item");
+			addMem(pool, "strip()", "strip()", "str");
+			addMem(pool, "split()", "split($0)", "list");
+			addMem(pool, "join()", "join($0)", "str");
+			addMem(pool, "lower()", "lower()", "str");
+			addMem(pool, "upper()", "upper()", "str");
+			addMem(pool, "replace()", "replace($0)", "str");
+			addMem(pool, "get()", "get($0)", "dict");
+			addMem(pool, "keys()", "keys()", "dict");
+			addMem(pool, "values()", "values()", "dict");
+			addMem(pool, "items()", "items()", "dict");
+		} else if (lang == Lang.JAVA || lang == Lang.KOTLIN) {
+			if (r.equals("log")) {
+				addMem(pool, "d()", "d(\"TAG\", \"$0\")", "Debug");
+				addMem(pool, "i()", "i(\"TAG\", \"$0\")", "Info");
+				addMem(pool, "w()", "w(\"TAG\", \"$0\")", "Warn");
+				addMem(pool, "e()", "e(\"TAG\", \"$0\")", "Error");
+			} else if (r.equals("toast")) {
+				addMem(pool, "makeText()", "makeText(this, \"$0\", Toast.LENGTH_SHORT).show()", "Toast");
+			} else if (r.equals("system")) {
+				addMem(pool, "out.println()", "out.println($0)", "void");
+				addMem(pool, "currentTimeMillis()", "currentTimeMillis()", "long");
+			} else if (r.equals("out")) {
+				addMem(pool, "println()", "println($0)", "void");
+				addMem(pool, "print()", "print($0)", "void");
+			} else if (r.equals("r")) {
+				addMem(pool, "id", "id.$0", "res");
+				addMem(pool, "layout", "layout.$0", "res");
+				addMem(pool, "drawable", "drawable.$0", "res");
+				addMem(pool, "string", "string.$0", "res");
+				addMem(pool, "color", "color.$0", "res");
+			} else if (r.equals("color")) {
+				addMem(pool, "parseColor()", "parseColor(\"#$0\")", "int");
+				addMem(pool, "WHITE", "WHITE", "int");
+				addMem(pool, "BLACK", "BLACK", "int");
+				addMem(pool, "TRANSPARENT", "TRANSPARENT", "int");
+			} else if (r.equals("collections")) {
+				addMem(pool, "sort()", "sort($0)", "void");
+				addMem(pool, "reverse()", "reverse($0)", "void");
+				addMem(pool, "emptyList()", "emptyList()", "List");
+			} else {
+				addMem(pool, "length", lang == Lang.KOTLIN ? "length" : "length()", "int");
+				addMem(pool, "size()", lang == Lang.KOTLIN ? "size" : "size()", "int");
+				addMem(pool, "add()", "add($0)", "boolean");
+				addMem(pool, "get()", "get($0)", "T");
+				addMem(pool, "isEmpty()", "isEmpty()", "boolean");
+				addMem(pool, "equals()", "equals($0)", "boolean");
+				addMem(pool, "toString()", "toString()", "String");
+				addMem(pool, "setText()", "setText($0)", "void");
+				addMem(pool, "setVisibility()", "setVisibility(View.$0)", "void");
+				addMem(pool, "setOnClickListener()", lang == Lang.KOTLIN ? "setOnClickListener { $0 }" : "setOnClickListener(v -> $0)", "void");
+				addMem(pool, "substring()", "substring($0)", "String");
+				addMem(pool, "trim()", "trim()", "String");
+				addMem(pool, "contains()", "contains($0)", "boolean");
+				if (lang == Lang.KOTLIN) {
+					addMem(pool, "let { }", "let { $0 }", "scope");
+					addMem(pool, "apply { }", "apply { $0 }", "scope");
+					addMem(pool, "also { }", "also { $0 }", "scope");
+					addMem(pool, "map { }", "map { $0 }", "List");
+					addMem(pool, "filter { }", "filter { $0 }", "List");
+					addMem(pool, "forEach { }", "forEach { $0 }", "Unit");
+				}
+			}
+		}
+
+		for (Item it : pool) {
+			if (lp.length() == 0 || it.label.toLowerCase(Locale.ROOT).startsWith(lp) || it.insert.toLowerCase(Locale.ROOT).startsWith(lp)) {
+				out.add(it);
+				if (out.size() >= max) break;
+			}
+		}
+		return out;
+	}
+
+	private static void addMem(ArrayList<Item> pool, String label, String insert, String detail) {
+		pool.add(new Item(label, insert, MEMBER, detail, ""));
+	}
+
+	// ------------------------------------------------------------------ Parameter Hints & Quick Docs
+
+	static final class ParamHint {
+		final String name;
+		final String signature;
+		final String doc;
+
+		ParamHint(String name, String signature, String doc) {
+			this.name = name;
+			this.signature = signature;
+			this.doc = doc;
+		}
+	}
+
+	private static final HashMap<String, ParamHint> PARAM_DOCS = buildParamDocs();
+
+	private static HashMap<String, ParamHint> buildParamDocs() {
+		HashMap<String, ParamHint> m = new HashMap<String, ParamHint>();
+		putDoc(m, "println", "println(message: Any?)", "Prints message followed by a newline to stdout.");
+		putDoc(m, "print", "print(message: Any?)", "Prints value to stdout without a newline.");
+		putDoc(m, "Log.d", "Log.d(tag: String, msg: String)", "Writes a debug message to Logcat.");
+		putDoc(m, "Log.e", "Log.e(tag: String, msg: String, tr?: Throwable)", "Writes an error message to Logcat.");
+		putDoc(m, "Log.i", "Log.i(tag: String, msg: String)", "Writes an info message to Logcat.");
+		putDoc(m, "Toast.makeText", "Toast.makeText(context, text, duration).show()", "Shows a brief popup message (LENGTH_SHORT / LENGTH_LONG).");
+		putDoc(m, "findViewById", "findViewById<T>(@IdRes id: Int): T", "Looks up a View from the inflated layout by its R.id.");
+		putDoc(m, "setContentView", "setContentView(@LayoutRes layoutResID: Int)", "Inflates an XML layout as the Activity root view.");
+		putDoc(m, "getSharedPreferences", "getSharedPreferences(name: String, mode: Int)", "Opens a private key-value store (MODE_PRIVATE).");
+		putDoc(m, "setOnClickListener", "setOnClickListener(l: (View) -> Unit)", "Registers a tap callback on this View.");
+		putDoc(m, "Text", "Text(text: String, modifier?, color?, fontSize?)", "Jetpack Compose label rendering Material text.");
+		putDoc(m, "Button", "Button(onClick: () -> Unit, modifier?, content)", "Jetpack Compose filled Material 3 button.");
+		putDoc(m, "Column", "Column(modifier?, verticalArrangement?, content)", "Lays out children vertically in Compose.");
+		putDoc(m, "Row", "Row(modifier?, horizontalArrangement?, content)", "Lays out children horizontally in Compose.");
+		putDoc(m, "LazyColumn", "LazyColumn(modifier?, content: LazyListScope.() -> Unit)", "Vertically scrolling list that only composes visible items.");
+		putDoc(m, "listOf", "listOf(vararg elements: T): List<T>", "Creates an immutable read-only Kotlin list.");
+		putDoc(m, "mutableListOf", "mutableListOf(vararg elements: T): MutableList<T>", "Creates a modifiable Kotlin ArrayList.");
+		putDoc(m, "console.log", "console.log(...data: any[]): void", "Logs values to the browser/preview console.");
+		putDoc(m, "console.error", "console.error(...data: any[]): void", "Logs an error message to the console.");
+		putDoc(m, "getElementById", "document.getElementById(id: string): Element | null", "Finds the first DOM element matching id.");
+		putDoc(m, "querySelector", "document.querySelector(selector: string): Element | null", "Finds the first DOM element matching a CSS selector.");
+		putDoc(m, "addEventListener", "target.addEventListener(type, listener, options?)", "Attaches an event handler (e.g. 'click', 'input').");
+		putDoc(m, "fetch", "fetch(url: string, init?: RequestInit): Promise<Response>", "Performs an async HTTP request.");
+		putDoc(m, "setTimeout", "setTimeout(handler, delayMs?: number): number", "Runs a callback once after delayMs milliseconds.");
+		putDoc(m, "JSON.parse", "JSON.parse(text: string): any", "Parses a JSON string into a JavaScript value.");
+		putDoc(m, "JSON.stringify", "JSON.stringify(value, replacer?, space?): string", "Serializes a JavaScript value to JSON text.");
+		putDoc(m, "range", "range([start,] stop[, step])", "Generates a sequence of integers for loops.");
+		putDoc(m, "len", "len(obj) -> int", "Returns the length/item count of a sequence or mapping.");
+		putDoc(m, "open", "open(file, mode='r', encoding=None)", "Opens a file and returns a file object.");
+		return m;
+	}
+
+	private static void putDoc(HashMap<String, ParamHint> m, String key, String sig, String doc) {
+		m.put(key.toLowerCase(Locale.ROOT), new ParamHint(key, sig, doc));
+	}
+
+	/** Detects if the caret is inside a known function/method call and returns its signature tooltip. */
+	static ParamHint hintFor(Lang lang, CharSequence text, int caret) {
+		if (text == null || caret <= 0 || lang == Lang.PLAIN || lang == Lang.MD || lang == Lang.JSON || lang == Lang.XML || lang == Lang.HTML || lang == Lang.CSS) {
+			return null;
+		}
+		int pos = Math.min(caret, text.length());
+		int depth = 0;
+		int limit = Math.max(0, pos - 160);
+		for (int i = pos - 1; i >= limit; i--) {
+			char c = text.charAt(i);
+			if (c == ')') depth++;
+			else if (c == '(') {
+				if (depth == 0) {
+					int end = i;
+					while (end > 0 && Character.isWhitespace(text.charAt(end - 1))) end--;
+					int start = end;
+					while (start > 0 && (Character.isJavaIdentifierPart(text.charAt(start - 1)) || text.charAt(start - 1) == '.')) start--;
+					if (end <= start) return null;
+					String full = text.subSequence(start, end).toString();
+					ParamHint hit = PARAM_DOCS.get(full.toLowerCase(Locale.ROOT));
+					if (hit != null) return hit;
+					int dot = full.lastIndexOf('.');
+					if (dot > 0 && dot + 1 < full.length()) {
+						String tail = full.substring(dot + 1).toLowerCase(Locale.ROOT);
+						hit = PARAM_DOCS.get(tail);
+						if (hit != null) return hit;
+					}
+					return null;
+				}
+				depth--;
+			} else if (c == ';' || c == '{' || c == '}') {
+				return null;
+			}
+		}
+		return null;
 	}
 
 	/**

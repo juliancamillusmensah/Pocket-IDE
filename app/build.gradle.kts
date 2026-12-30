@@ -14,11 +14,11 @@ android {
   useLibrary("org.apache.http.legacy")
 
   defaultConfig {
-    applicationId = "com.pocketsyntax.julian"
+    applicationId = "com.pocketide.julian"
     minSdk = 24
     targetSdk = 37
-    versionCode = 11
-    versionName = "2.11"
+    versionCode = 15
+    versionName = "2.23"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

@@ -20,7 +20,7 @@ public class DebugActivity extends AppCompatActivity {
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
-		setTitle("PocketSyntax crashed");
+		setTitle("Pocket IDE crashed");
 
 		final String error = getIntent() == null || getIntent().getStringExtra("error") == null
 				? "No error details were passed."

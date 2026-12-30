@@ -596,7 +596,7 @@ final class GitHubBuild {
 			requests++;
 			summary = changed.size() == 0 && removed.isEmpty() ? "Nothing changed" : changed.size() + " changed, " + removed.size() + " removed";
 		}
-		JSONObject commit = new JSONObject().put("message", "PocketSyntax build").put("tree", cur);
+		JSONObject commit = new JSONObject().put("message", "Pocket IDE build").put("tree", cur);
 		if (commitParent != null) commit.put("parents", new JSONArray().put(commitParent));
 		String sha = call("POST", repo + "/git/commits", token, commit).getString("sha");
 		try {
@@ -791,7 +791,7 @@ final class GitHubBuild {
 		c.setConnectTimeout(30000);
 		c.setReadTimeout(60000);
 		if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
-		c.setRequestProperty("User-Agent", "PocketSyntax");
+		c.setRequestProperty("User-Agent", "PocketIDE");
 		return c;
 	}
 

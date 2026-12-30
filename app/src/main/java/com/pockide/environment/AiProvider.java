@@ -142,7 +142,7 @@ abstract class AiProvider {
 		} else {
 			if (key.length() > 0) h.put("Authorization", "Bearer " + key);
 			if (base.contains("openrouter.ai")) {
-				h.put("X-Title", "PocketSyntax");
+				h.put("X-Title", "Pocket IDE");
 				h.put("HTTP-Referer", "https://github.com/hasan-sakib-builds/PocketSyntax");
 			}
 		}

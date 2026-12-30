@@ -1,6 +1,6 @@
 {
-  "name": "PocketSyntax",
-  "description": "An Android IDE that compiles, dexes, packages, and signs Java Android projects on-device or via GitHub Actions.",
+  "name": "Pocket IDE",
+  "description": "An Android IDE with live autocomplete, rich app templates, a coding Learn hub, and on-device Java & Kotlin builds.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

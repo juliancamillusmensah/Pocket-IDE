@@ -75,7 +75,7 @@ import java.util.regex.Pattern;
  * background pool so the UI thread stays free.
  */
 final class VCodeApp {
-	private static final int REQ_EXPORT = 7101, REQ_IMPORT = 7102, REQ_ICON = 7103, REQ_TOOL_MANUAL = 7104, REQ_TOOL_BUNDLE = 7105, REQ_KEYSTORE = 7106;
+	private static final int REQ_EXPORT = 7101, REQ_IMPORT = 7102, REQ_ICON = 7103, REQ_TOOL_MANUAL = 7104, REQ_TOOL_BUNDLE = 7105, REQ_KEYSTORE = 7106, REQ_ASSET_IMPORT = 7107;
 	private static final int T_FILE = 0, T_CMD = 1, T_HIT = 2, T_HEAD = 3, T_INFO = 4;
 
 	private final Activity act;
@@ -92,9 +92,32 @@ final class VCodeApp {
 	private final ArrayList<Doc> docs = new ArrayList<Doc>();
 	private final Pane[] panes = new Pane[2];
 	private int active;
-	private boolean split, explorerOpen, livePreview;
+	private boolean split, explorerOpen, dockedExplorer, livePreview;
+	private float splitRatio = 0.5f;
 	private PreviewView live, full;
+	private WebSplitPreview splitPreview;
+	private View splitPreviewHandle;
+	private LinearLayout splitWrap;
+	private EditorOverlays overlays;
 	private boolean xmlSplit;
+	private final Runnable webSplitReload = new Runnable() {
+		@Override
+		public void run() {
+			if (splitPreview == null || !splitPreview.isShowing()) return;
+			Pane cp = pane();
+			if (cp != null && cp.doc != null && WebSplitPreview.isWebFile(cp.doc.file)) {
+				cp.ed.capture(cp.doc);
+				if (cp.doc.dirty && cp.doc.file != null) {
+					Fs.write(cp.doc.file, cp.doc.text);
+					cp.doc.dirty = false;
+					refreshTabs();
+					updateStatus();
+				}
+			}
+			File target = WebSplitPreview.resolveHtmlTarget(project, cp != null && cp.doc != null ? cp.doc.file : null);
+			if (target != null) splitPreview.scheduleReload(target);
+		}
+	};
 	private Agent agent;
 	private Thread aiThread;
 	private final ArrayList<String[]> aiLog = new ArrayList<String[]>();
@@ -130,12 +153,14 @@ final class VCodeApp {
 	private HomeUi home;
 
 	// workspace views
-	private LinearLayout tabsRow, keyRow, editorsBox;
-	private HorizontalScrollView tabsScroll, keyScroll;
+	private LinearLayout tabsRow, keyRow, editorsBox, breadcrumbRow, inlineFindBar;
+	private HorizontalScrollView tabsScroll, keyScroll, breadcrumbBar;
+	private EditText inlineFindInput;
+	private TextView inlineFindCount;
 	private LinearLayout suggestRow;
 	private TextView titleView, subView;
 	private TextView stPos, stLang, stIndent, stInfo, stWarn;
-	private View explorerPanel, scrim, tabCurrent;
+	private View explorerPanel, explorerDivider, scrim, tabCurrent;
 	private ListView explorerList;
 	private EditText explorerFilter;
 	private ExpAdapter expAdapter;
@@ -175,6 +200,7 @@ final class VCodeApp {
 
 	VCodeApp(Activity a) {
 		act = a;
+		SnippetStore.init(a);
 		prefs = new VPrefs(a);
 		th = prefs.vtheme();
 		holder = new FrameLayout(a);
@@ -617,6 +643,25 @@ final class VCodeApp {
 			public void info(String title, String message) {
 				new Sheet(act, th).title(title, null).message(message).done("OK").show();
 			}
+
+			@Override
+			public void openLesson(LearnCatalog.Track track, LearnCatalog.Lesson lesson) {
+				String dirName = "Learn_" + track.name;
+				File dir = new File(base, dirName);
+				dir.mkdirs();
+				File target = new File(dir, lesson.filename);
+				File parent = target.getParentFile();
+				if (parent != null) parent.mkdirs();
+				Fs.write(target, lesson.code);
+				toast("Opened " + lesson.title + " in " + dirName);
+				openProject(dir);
+				openFile(target);
+			}
+
+			@Override
+			public void openTemplate(int templateIndex) {
+				newProjectSheet(templateIndex, true);
+			}
 		});
 		setPage(home.build());
 		maybePromptBuildTools();
@@ -813,19 +858,76 @@ final class VCodeApp {
 		return c;
 	}
 
-	/** Name + starting point. From the Templates tab the template is fixed (locked) and only the name is asked. */
+	/** Name + starting point with live animated preview and collapsible advanced Android options. */
 	private void newProjectSheet(final int pre, final boolean locked) {
 		final int[] sel = {Math.max(0, Math.min(pre, Templates.NAMES.length - 1))};
 		iconBitmap = null;
 		final Sheet sh = new Sheet(act, th);
 		if (locked) sh.title(Templates.NAMES[sel[0]], sel[0] < Templates.DESC.length ? Templates.DESC[sel[0]] : null);
-		else sh.title("New project", "Give it a name and pick a starting point");
-		final EditText name = sh.field("project-name", "");
+		else sh.title("New project", "Pick a template and give it a name");
 
-		// ---- Android app options (shown for all Android templates)
+		// Animated visual preview card (live phone / browser / terminal mockup)
+		final ProjectPreviewView preview = new ProjectPreviewView(act, th);
+		preview.setTemplate(sel[0]);
+		LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(-1, dp(138));
+		pvLp.topMargin = dp(6);
+		pvLp.bottomMargin = dp(8);
+		sh.add(preview, 2);
+		preview.setLayoutParams(pvLp);
+
+		final EditText name = sh.field("e.g. MyApp", "");
+
+		// Quick-start name suggestions for effortless one-tap creation
+		HorizontalScrollView nameSugScroll = new HorizontalScrollView(act);
+		nameSugScroll.setHorizontalScrollBarEnabled(false);
+		LinearLayout nameSugRow = new LinearLayout(act);
+		final String[] sugNames = {"MyApp", "NotesApp", "WeatherUI", "TodoCompose"};
+		for (final String sn : sugNames) {
+			TextView sc = chip(sn, false, v -> {
+				name.setText(sn);
+				name.setSelection(sn.length());
+			});
+			sc.setMinimumHeight(dp(48));
+			LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
+			slp.rightMargin = dp(6);
+			nameSugRow.addView(sc, slp);
+		}
+		nameSugScroll.addView(nameSugRow);
+		sh.add(nameSugScroll, 4);
+
+		// ---- Collapsible Android app options (keeps simple creation 2 taps!)
+		final LinearLayout advWrap = new LinearLayout(act);
+		advWrap.setOrientation(LinearLayout.VERTICAL);
+		advWrap.setVisibility(Templates.isAndroid(sel[0]) ? View.VISIBLE : View.GONE);
+
+		final LinearLayout advToggle = new LinearLayout(act);
+		advToggle.setGravity(Gravity.CENTER_VERTICAL);
+		advToggle.setMinimumHeight(dp(48));
+		advToggle.setPadding(dp(14), dp(10), dp(12), dp(10));
+		advToggle.setBackground(rounded(th.surface, 14));
+		LinearLayout advTextCol = new LinearLayout(act);
+		advTextCol.setOrientation(LinearLayout.VERTICAL);
+		TextView advTitle = tv("Customize Android options", 13, th.fg);
+		advTitle.setTypeface(Typeface.DEFAULT_BOLD);
+		advTextCol.addView(advTitle);
+		final TextView advSummary = tv(AndroidProject.packageFor("") + "  ·  API 21–" + AndroidProject.TARGET_SDK, 11, th.muted);
+		advTextCol.addView(advSummary);
+		advToggle.addView(advTextCol, new LinearLayout.LayoutParams(0, -2, 1f));
+		final TextView advArrow = tv("Show ▾", 12, th.accent);
+		advArrow.setTypeface(Typeface.DEFAULT_BOLD);
+		advToggle.addView(advArrow);
+		advWrap.addView(advToggle, lpTop(10));
+
 		final LinearLayout box = new LinearLayout(act);
 		box.setOrientation(LinearLayout.VERTICAL);
-		box.setVisibility(Templates.isAndroid(sel[0]) ? View.VISIBLE : View.GONE);
+		box.setVisibility(View.GONE);
+		advWrap.addView(box);
+
+		advToggle.setOnClickListener(v -> {
+			boolean show = box.getVisibility() != View.VISIBLE;
+			box.setVisibility(show ? View.VISIBLE : View.GONE);
+			advArrow.setText(show ? "Hide ▴" : "Show ▾");
+		});
 
 		// icon + roundness
 		LinearLayout iconRow = new LinearLayout(act);
@@ -881,6 +983,7 @@ final class VCodeApp {
 				prevImg.setPadding(dp(28), dp(28), dp(28), dp(28));
 				prevImg.setImageDrawable(new Ic(Ic.PLUS, th.muted));
 			}
+			preview.setIcon(iconBitmap, round[0]);
 			bar.setEnabled(has);
 			bar.setAlpha(has ? 1f : 0.4f);
 			roundHint.setVisibility(has ? View.GONE : View.VISIBLE);
@@ -892,6 +995,7 @@ final class VCodeApp {
 				round[0] = p;
 				roundL.setText("Roundness: " + p + "%");
 				if (iconBitmap != null) prevImg.setImageBitmap(AndroidProject.renderIcon(iconBitmap, 192, p));
+				preview.setIcon(iconBitmap, p);
 			}
 
 			public void onStartTrackingTouch(SeekBar sb) {
@@ -921,12 +1025,19 @@ final class VCodeApp {
 		box.addView(fieldLabel("Package name"));
 		box.addView(pkg);
 		final boolean[] syncing = {false}, touched = {false};
+		final int[] compile = {AndroidProject.TARGET_SDK}, min = {21}, target = {AndroidProject.TARGET_SDK};
+		final Runnable updateAdvSummary = () -> {
+			String pTxt = pkg.getText().toString().trim();
+			if (pTxt.length() == 0) pTxt = AndroidProject.packageFor("");
+			advSummary.setText(pTxt + "  ·  API " + min[0] + "–" + target[0]);
+		};
 		pkg.addTextChangedListener(new TextWatcher() {
 			public void beforeTextChanged(CharSequence c, int a, int b, int d) {
 			}
 
 			public void onTextChanged(CharSequence c, int a, int b, int d) {
 				if (!syncing[0]) touched[0] = true;
+				updateAdvSummary.run();
 			}
 
 			public void afterTextChanged(Editable e) {
@@ -937,10 +1048,13 @@ final class VCodeApp {
 			}
 
 			public void onTextChanged(CharSequence c, int a, int b, int d) {
+				String cur = c.toString().trim();
+				preview.setProjectName(cur);
 				if (touched[0]) return;
 				syncing[0] = true;
-				pkg.setText(AndroidProject.packageFor(c.toString().trim()));
+				pkg.setText(AndroidProject.packageFor(cur));
 				syncing[0] = false;
+				updateAdvSummary.run();
 			}
 
 			public void afterTextChanged(Editable e) {
@@ -965,7 +1079,6 @@ final class VCodeApp {
 		vr.addView(v2, v2l);
 		box.addView(vr);
 
-		final int[] compile = {AndroidProject.TARGET_SDK}, min = {21}, target = {AndroidProject.TARGET_SDK};
 		box.addView(sdkField("Compile SDK version", 28, 36, compile));
 		box.addView(sdkField("Minimum SDK version", 21, 36, min));
 		box.addView(sdkField("Target SDK version", 28, 36, target));
@@ -1042,7 +1155,9 @@ final class VCodeApp {
 				selBadge.setText(Templates.badgeOf(i));
 				selDesc.setText(i < Templates.DESC.length ? Templates.DESC[i] : "");
 				selHigh.setText(Templates.highlightsOf(i));
-				box.setVisibility(Templates.isAndroid(i) ? View.VISIBLE : View.GONE);
+				advWrap.setVisibility(Templates.isAndroid(i) ? View.VISIBLE : View.GONE);
+				preview.setTemplate(i);
+				preview.setProjectName(name.getText().toString().trim());
 				if (rebuildCards[0] != null) rebuildCards[0].run();
 			};
 
@@ -1130,7 +1245,7 @@ final class VCodeApp {
 			lockedBanner.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
 			sh.add(lockedBanner, 10);
 		}
-		sh.add(box);
+		sh.add(advWrap);
 		sh.onClose(() -> iconPicked = null);
 
 		sh.buttons("Cancel", "Create", () -> {
@@ -1297,12 +1412,15 @@ final class VCodeApp {
 	// ------------------------------------------------------------------ zip via Storage Access Framework
 
 	private void exportZip(File dir) {
+		if (dir == null || !dir.isDirectory()) {
+			toast("Nothing to export");
+			return;
+		}
 		pendingExport = dir;
 		Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
 		i.addCategory(Intent.CATEGORY_OPENABLE);
-		boolean poc = AndroidProject.isProject(dir);
-		i.setType(poc ? "application/octet-stream" : "application/zip");
-		i.putExtra(Intent.EXTRA_TITLE, dir.getName() + (poc ? ".poc" : ".zip"));
+		i.setType("application/zip");
+		i.putExtra(Intent.EXTRA_TITLE, dir.getName() + ".zip");
 		act.startActivityForResult(i, REQ_EXPORT);
 	}
 
@@ -1395,42 +1513,107 @@ final class VCodeApp {
 			}
 			return true;
 		}
+		if (req == REQ_ASSET_IMPORT) {
+			if (res == Activity.RESULT_OK && data != null && data.getData() != null && project != null) {
+				final Uri assetUri = data.getData();
+				io.execute(() -> {
+					try {
+						String name = "asset_image.png";
+						Cursor c = act.getContentResolver().query(assetUri, null, null, null, null);
+						if (c != null) {
+							try {
+								if (c.moveToFirst()) {
+									int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+									if (ix >= 0) name = c.getString(ix);
+								}
+							} finally {
+								c.close();
+							}
+						}
+						final File imported;
+						try (InputStream is = act.getContentResolver().openInputStream(assetUri)) {
+							if (is == null) throw new IllegalStateException("Could not open selected asset.");
+							imported = AssetBrowserUi.importStream(project, name, is);
+						}
+						main.post(() -> {
+							invalidateCache();
+							refreshExplorer();
+							toast("Imported asset " + imported.getName());
+							openAssetBrowser();
+						});
+					} catch (Exception e) {
+						main.post(() -> toast("Asset import failed: " + e.getMessage()));
+					}
+				});
+			}
+			return true;
+		}
 		if (req != REQ_EXPORT && req != REQ_IMPORT) return false;
 		if (res != Activity.RESULT_OK || data == null || data.getData() == null) return true;
 		final Uri uri = data.getData();
-		try {
-			if (req == REQ_EXPORT && pendingExport != null) {
-				saveAll(false);
-				OutputStream os = act.getContentResolver().openOutputStream(uri);
-				Fs.zip(pendingExport, os);
-				os.close();
-				toast("Exported " + pendingExport.getName() + (AndroidProject.isProject(pendingExport) ? ".poc" : ".zip"));
-			} else if (req == REQ_IMPORT) {
-				String nm = "imported";
-				Cursor c = act.getContentResolver().query(uri, null, null, null, null);
-				if (c != null) {
-					if (c.moveToFirst()) {
-						int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-						if (ix >= 0) nm = c.getString(ix);
-					}
-					c.close();
+		if (req == REQ_EXPORT && pendingExport != null) {
+			final File target = pendingExport;
+			pendingExport = null;
+			saveAll(false);
+			toast("Exporting " + target.getName() + ".zip…");
+			io.execute(() -> {
+				try (OutputStream os = act.getContentResolver().openOutputStream(uri)) {
+					if (os == null) throw new IllegalStateException("Could not open destination file.");
+					Fs.zipProject(target, os);
+					main.post(() -> toast("Exported " + target.getName() + ".zip"));
+				} catch (Exception e) {
+					ConsoleLog.error("ZIP", "Export failed: " + e.getMessage());
+					main.post(() -> toast("Export failed: " + e.getMessage()));
 				}
-				if (nm.toLowerCase(Locale.ROOT).endsWith(".zip") || nm.toLowerCase(Locale.ROOT).endsWith(".poc")) nm = nm.substring(0, nm.length() - 4);
-				nm = Fs.safeName(nm);
-				if (nm.length() == 0) nm = "imported";
-				File dir = new File(base, nm);
-				int k = 2;
-				while (dir.exists()) dir = new File(base, nm + "-" + k++);
-				InputStream is = act.getContentResolver().openInputStream(uri);
-				int n = Fs.unzip(is, dir);
-				is.close();
-				Fs.flattenSingleRoot(dir);
-				String apk = AndroidProject.packageOf(dir);
-				toast("Imported " + n + " files" + (apk == null ? "" : " (Android project " + apk + ")"));
-				if (screen == 0) showHome();
-			}
-		} catch (Exception e) {
-			toast("ZIP failed: " + e.getMessage());
+			});
+		} else if (req == REQ_IMPORT) {
+			toast("Importing archive…");
+			io.execute(() -> {
+				File dir = null;
+				try {
+					String nm = "imported";
+					Cursor c = act.getContentResolver().query(uri, null, null, null, null);
+					if (c != null) {
+						try {
+							if (c.moveToFirst()) {
+								int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+								if (ix >= 0) nm = c.getString(ix);
+							}
+						} finally {
+							c.close();
+						}
+					}
+					String low = nm == null ? "" : nm.toLowerCase(Locale.ROOT);
+					if (low.endsWith(".zip") || low.endsWith(".poc")) nm = nm.substring(0, nm.length() - 4);
+					nm = Fs.safeName(nm);
+					if (nm.length() == 0) nm = "imported";
+					dir = new File(base, nm);
+					int k = 2;
+					while (dir.exists()) dir = new File(base, nm + "-" + k++);
+					int n;
+					try (InputStream is = act.getContentResolver().openInputStream(uri)) {
+						if (is == null) throw new IllegalStateException("Could not open selected archive.");
+						n = Fs.unzip(is, dir);
+					}
+					if (n == 0) {
+						Fs.delete(dir);
+						throw new IllegalStateException("The selected ZIP file contains no files.");
+					}
+					Fs.flattenSingleRoot(dir);
+					final File importedDir = dir;
+					final int fileCount = n;
+					final String pkgName = AndroidProject.packageOf(importedDir);
+					main.post(() -> {
+						toast("Imported " + fileCount + " files" + (pkgName == null ? "" : " (" + pkgName + ")"));
+						if (screen == 0) showHome();
+						else openProject(importedDir);
+					});
+				} catch (Exception e) {
+					if (dir != null && dir.exists()) Fs.delete(dir);
+					ConsoleLog.error("ZIP", "Import failed: " + e.getMessage());
+					main.post(() -> toast("Import failed: " + e.getMessage()));
+				}
+			});
 		}
 		return true;
 	}
@@ -1445,6 +1628,8 @@ final class VCodeApp {
 		split = false;
 		livePreview = false;
 		xmlSplit = false;
+		dockedExplorer = isWideWorkspace();
+		explorerOpen = dockedExplorer;
 		expanded.clear();
 		invalidateCache();
 		waiters.clear();
@@ -1543,6 +1728,12 @@ final class VCodeApp {
 			live.destroy();
 			live = null;
 		}
+		main.removeCallbacks(webSplitReload);
+		if (splitPreview != null) {
+			splitPreview.destroy();
+			splitPreview = null;
+		}
+		overlays = null;
 		docs.clear();
 		panes[0] = panes[1] = null;
 		explorerOpen = false;
@@ -1581,19 +1772,77 @@ final class VCodeApp {
 		tabsScroll.addView(tabsRow);
 		root.addView(tabsScroll, new LinearLayout.LayoutParams(-1, -2));
 
+		breadcrumbBar = new HorizontalScrollView(act);
+		breadcrumbBar.setBackgroundColor(VTheme.blend(th.bar, th.bg, 0.45f));
+		breadcrumbBar.setHorizontalScrollBarEnabled(false);
+		breadcrumbRow = new LinearLayout(act);
+		breadcrumbRow.setGravity(Gravity.CENTER_VERTICAL);
+		breadcrumbRow.setPadding(dp(10), dp(4), dp(10), dp(4));
+		breadcrumbBar.addView(breadcrumbRow);
+		root.addView(breadcrumbBar, new LinearLayout.LayoutParams(-1, -2));
+
+		inlineFindBar = buildInlineFindBar();
+		root.addView(inlineFindBar, new LinearLayout.LayoutParams(-1, -2));
+
+		dockedExplorer = isWideWorkspace();
 		FrameLayout body = new FrameLayout(act);
+		boolean portrait = act.getResources().getDisplayMetrics().heightPixels > act.getResources().getDisplayMetrics().widthPixels;
+		splitWrap = new LinearLayout(act);
+		splitWrap.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
 		editorsBox = new LinearLayout(act);
-		body.addView(editorsBox, new FrameLayout.LayoutParams(-1, -1));
+		splitWrap.addView(editorsBox, new LinearLayout.LayoutParams(portrait ? -1 : 0, portrait ? 0 : -1, splitRatio));
+		splitPreviewHandle = makeSplitHandle(portrait, () -> applySplitPreviewLayout());
+		splitPreviewHandle.setVisibility(View.GONE);
+		splitWrap.addView(splitPreviewHandle);
+		if (splitPreview != null) splitPreview.destroy();
+		splitPreview = new WebSplitPreview(act, th, () -> applySplitPreviewLayout());
+		splitWrap.addView(splitPreview.build(), new LinearLayout.LayoutParams(portrait ? -1 : 0, portrait ? 0 : -1, 1f - splitRatio));
+		body.addView(splitWrap, new FrameLayout.LayoutParams(-1, -1));
+		overlays = new EditorOverlays(act, th, body, new EditorOverlays.Host() {
+			@Override
+			public void onAccept(Complete.Item item, int prefixLen) {
+				Pane cp = pane();
+				if (cp != null && cp.doc != null) cp.ed.acceptSuggestion(item, prefixLen);
+			}
+
+			@Override
+			public void onQuickFix(Diag.Issue issue) {
+				Pane cp = pane();
+				if (cp != null && cp.doc != null && cp.ed.applyQuickFix(issue)) {
+					refreshOverlays(cp);
+				}
+			}
+
+			@Override
+			public void onShowProblems() {
+				diagnosticsDialog();
+			}
+		});
 		scrim = new View(act);
 		scrim.setBackgroundColor(0x88000000);
 		scrim.setVisibility(View.GONE);
 		scrim.setOnClickListener(v -> toggleExplorer());
 		body.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
 		explorerPanel = buildExplorer();
-		explorerPanel.setVisibility(explorerOpen ? View.VISIBLE : View.GONE);
-		scrim.setVisibility(explorerOpen ? View.VISIBLE : View.GONE);
-		body.addView(explorerPanel, new FrameLayout.LayoutParams(Math.min(dp(310), act.getResources().getDisplayMetrics().widthPixels * 85 / 100), -1));
-		root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+		explorerDivider = null;
+
+		if (dockedExplorer) {
+			LinearLayout workspaceRow = new LinearLayout(act);
+			workspaceRow.setOrientation(LinearLayout.HORIZONTAL);
+			explorerPanel.setVisibility(explorerOpen ? View.VISIBLE : View.GONE);
+			workspaceRow.addView(explorerPanel, new LinearLayout.LayoutParams(dp(264), -1));
+			explorerDivider = new View(act);
+			explorerDivider.setBackgroundColor(th.border);
+			explorerDivider.setVisibility(explorerOpen ? View.VISIBLE : View.GONE);
+			workspaceRow.addView(explorerDivider, new LinearLayout.LayoutParams(Math.max(1, dp(1)), -1));
+			workspaceRow.addView(body, new LinearLayout.LayoutParams(0, -1, 1f));
+			root.addView(workspaceRow, new LinearLayout.LayoutParams(-1, 0, 1f));
+		} else {
+			explorerPanel.setVisibility(explorerOpen ? View.VISIBLE : View.GONE);
+			scrim.setVisibility(explorerOpen ? View.VISIBLE : View.GONE);
+			body.addView(explorerPanel, new FrameLayout.LayoutParams(Math.min(dp(310), act.getResources().getDisplayMetrics().widthPixels * 85 / 100), -1));
+			root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+		}
 
 		// suggestions share one row with the symbol keys (they used to be a second bar that popped in and out
 		// and pushed the code up and down)
@@ -1681,12 +1930,16 @@ final class VCodeApp {
 		editorsBox.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
 		int n = (split || livePreview || xmlSplit) ? 2 : 1;
 		for (int i = 0; i < n; i++) {
+			if (i == 1) {
+				editorsBox.addView(makeSplitHandle(portrait, () -> applyPaneWeights()));
+			}
+			float weight = (n == 1) ? 1f : (i == 0 ? splitRatio : (1f - splitRatio));
 			if (i == 1 && xmlSplit) {
 				panes[1] = null;
 				xmlHost = new ScrollView(act);
 				xmlHost.setFillViewport(true);
 				xmlHost.setBackgroundColor(th.bar);
-				editorsBox.addView(xmlHost, new LinearLayout.LayoutParams(portrait ? -1 : 0, portrait ? 0 : -1, 1f));
+				editorsBox.addView(xmlHost, new LinearLayout.LayoutParams(portrait ? -1 : 0, portrait ? 0 : -1, weight));
 				main.post(xmlRender);
 				continue;
 			}
@@ -1694,7 +1947,7 @@ final class VCodeApp {
 				panes[1] = null;
 				if (live == null) live = new PreviewView(act, th);
 				if (live.getParent() != null) ((ViewGroup) live.getParent()).removeView(live);
-				editorsBox.addView(live, new LinearLayout.LayoutParams(portrait ? -1 : 0, portrait ? 0 : -1, 1f));
+				editorsBox.addView(live, new LinearLayout.LayoutParams(portrait ? -1 : 0, portrait ? 0 : -1, weight));
 				reloadLive();
 				continue;
 			}
@@ -1712,7 +1965,7 @@ final class VCodeApp {
 			p.frame.addView(p.ed, new FrameLayout.LayoutParams(-1, -1));
 			p.hint = buildWelcome();
 			p.frame.addView(p.hint, new FrameLayout.LayoutParams(-1, -1));
-			editorsBox.addView(p.frame, new LinearLayout.LayoutParams(portrait ? -1 : 0, portrait ? 0 : -1, 1f));
+			editorsBox.addView(p.frame, new LinearLayout.LayoutParams(portrait ? -1 : 0, portrait ? 0 : -1, weight));
 			Doc d = panes[i] != null ? panes[i].doc : (i == 0 && !docs.isEmpty() ? docs.get(0) : null);
 			if (i == 1 && d == null && docs.size() > 1) d = docs.get(1);
 			panes[i] = p;
@@ -1811,11 +2064,19 @@ final class VCodeApp {
 				main.removeCallbacks(autosave);
 				main.postDelayed(autosave, 1500);
 				scheduleXml();
+				if (splitPreview != null && splitPreview.isShowing() && p.doc != null && WebSplitPreview.isWebFile(p.doc.file)) {
+					main.removeCallbacks(webSplitReload);
+					main.postDelayed(webSplitReload, 380);
+				}
+				if (pane() == p) refreshOverlays(p);
 			}
 
 			@Override
 			public void onCaret() {
-				if (pane() == p) updateStatus();
+				if (pane() == p) {
+					updateStatus();
+					refreshOverlays(p);
+				}
 			}
 
 			@Override
@@ -1828,6 +2089,7 @@ final class VCodeApp {
 				if (pane() == p) {
 					diagCount = issues.size();
 					updateStatus();
+					refreshOverlays(p);
 				}
 			}
 
@@ -1836,7 +2098,8 @@ final class VCodeApp {
 				if (a.equals("save")) saveAll(true);
 				else if (a.equals("quick")) omnibar("");
 				else if (a.equals("palette")) omnibar(">");
-				else if (a.equals("find")) searchDialog(false);
+				else if (a.equals("find")) openInlineFind();
+				else if (a.equals("findproject")) searchDialog(false);
 				else if (a.equals("goto")) gotoDialog();
 				else if (a.equals("explorer")) toggleExplorer();
 				else if (a.equals("closetab")) closeCurrent();
@@ -1844,31 +2107,70 @@ final class VCodeApp {
 				else if (a.equals("run")) runPreview();
 				else if (a.equals("jumpdef")) jumpToDefinitionAtCaret();
 				else if (a.equals("rename")) renameSymbolSheet();
+				else if (a.equals("ai")) aiPanel();
+				else if (a.equals("aiactions")) openAiActions();
+				else if (a.equals("refs")) openReferencesAtCaret();
+				else if (a.equals("cleanup")) openCodeCleanup();
+				else if (a.equals("shortcuts")) openShortcutsOverlay();
 				else if (a.startsWith("toast:")) toast(a.substring(6));
 			}
 		};
+	}
+
+	private void refreshOverlays(Pane p) {
+		if (overlays == null) return;
+		if ((explorerOpen && !dockedExplorer) || p == null || p.doc == null) {
+			overlays.hideAll();
+			return;
+		}
+		int[] rect = p.ed.caretRectIn(splitWrap != null && splitWrap.getParent() instanceof View ? (View) splitWrap.getParent() : null);
+		Lang docLang = Lang.forFile(p.doc.file.getName());
+		Complete.ParamHint hint = Complete.hintFor(docLang, p.ed.getText(), p.ed.getSelectionStart());
+		overlays.updateHint(hint, rect);
+		overlays.updateQuickFix(p.ed.issueOnCaretLine(), rect);
 	}
 
 	private void showSuggestions(ArrayList<Complete.Item> items, final int prefixLen) {
 		curSug = items;
 		curPrefix = prefixLen;
 		suggestRow.removeAllViews();
+		if (overlays != null) {
+			Pane p = pane();
+			int[] rect = (!(explorerOpen && !dockedExplorer) && p != null && p.doc != null && splitWrap != null && splitWrap.getParent() instanceof View)
+					? p.ed.caretRectIn((View) splitWrap.getParent()) : null;
+			overlays.updateAutocomplete(items, prefixLen, rect);
+		}
 		if (items.isEmpty()) {
 			updateKeyBar();
 			return;
 		}
 		for (final Complete.Item it : items) {
-			String icon = it.kind == Complete.SNIPPET ? "▣ " : it.kind == Complete.CLASS ? "◈ " : it.kind == Complete.SYMBOL ? "✦ " : it.kind == Complete.KEYWORD ? "◆ " : "";
-			String txt = it.kind == Complete.CLASS && it.importFqn.length() > 0 && it.detail.length() > 0
-					? icon + it.label + " · " + shortPkg(it.detail)
-					: icon + it.label;
-			int col = (it.kind == Complete.SNIPPET || it.kind == Complete.CLASS) ? th.accent : th.fg;
+			String icon = it.kind == Complete.SNIPPET ? "▣ "
+					: it.kind == Complete.CLASS ? "◈ "
+					: it.kind == Complete.MEMBER ? "• "
+					: it.kind == Complete.SYMBOL ? "✦ "
+					: it.kind == Complete.KEYWORD ? "◆ "
+					: "";
+			String txt;
+			if (it.kind == Complete.CLASS && it.importFqn.length() > 0 && it.detail.length() > 0) {
+				txt = icon + it.label + " · " + shortPkg(it.detail);
+			} else if (it.kind == Complete.MEMBER && it.detail.length() > 0) {
+				txt = icon + it.label + " · " + it.detail;
+			} else {
+				txt = icon + it.label;
+			}
+			int col = (it.kind == Complete.SNIPPET || it.kind == Complete.CLASS || it.kind == Complete.MEMBER) ? th.accent : th.fg;
 			TextView t = tv(txt, 14, col);
-			t.setPadding(dp(12), dp(7), dp(12), dp(7));
-			t.setBackground(ripple(th.surface, 14));
+			if (it.kind == Complete.SNIPPET || it.kind == Complete.CLASS || it.kind == Complete.MEMBER) {
+				t.setTypeface(Typeface.DEFAULT_BOLD);
+			}
+			t.setPadding(dp(12), dp(8), dp(12), dp(8));
+			t.setMinHeight(dp(40));
+			t.setGravity(Gravity.CENTER_VERTICAL);
+			t.setBackground(ripple(it.kind == Complete.MEMBER ? VTheme.blend(th.surface, th.accent, 0.14f) : th.surface, 14));
 			t.setOnClickListener(v -> pane().ed.acceptSuggestion(it, curPrefix));
 			LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-			lp.rightMargin = dp(5);
+			lp.rightMargin = dp(6);
 			suggestRow.addView(t, lp);
 		}
 		if (prefs.showKeys) {
@@ -1967,9 +2269,22 @@ final class VCodeApp {
 
 	// ------------------------------------------------------------------ tabs / files
 
+	private void sortPinnedTabs() {
+		ArrayList<Doc> pinned = new ArrayList<Doc>();
+		ArrayList<Doc> normal = new ArrayList<Doc>();
+		for (Doc d : docs) {
+			if (d.pinned) pinned.add(d);
+			else normal.add(d);
+		}
+		docs.clear();
+		docs.addAll(pinned);
+		docs.addAll(normal);
+	}
+
 	private void refreshTabs() {
 		if (tabsRow == null) return;
 		scheduleXml();
+		sortPinnedTabs();
 		tabsRow.removeAllViews();
 		tabCurrent = null;
 		tabsScroll.setVisibility(docs.isEmpty() ? View.GONE : View.VISIBLE);
@@ -1986,7 +2301,7 @@ final class VCodeApp {
 			LinearLayout t = new LinearLayout(act);
 			t.setGravity(Gravity.CENTER_VERTICAL);
 			t.setMinimumWidth(dp(84));
-			TextView bd = tv(Fs.badge(d.name()), 10, Fs.kindColor(d.name()));
+			TextView bd = tv((d.pinned ? "📌 " : "") + Fs.badge(d.name()), 10, d.pinned ? th.accent : Fs.kindColor(d.name()));
 			bd.setTypeface(Typeface.DEFAULT_BOLD);
 			bd.setPadding(dp(10), 0, dp(5), 0);
 			t.addView(bd);
@@ -2023,15 +2338,20 @@ final class VCodeApp {
 				else if (r > sx + w) tabsScroll.smoothScrollTo(r - w, 0);
 			});
 		}
+		refreshBreadcrumb();
 	}
 
 	private void tabMenu(final Doc d) {
-		String[] items = {"Close", "Close others", "Close all", "Copy path", "Reload from disk"};
-		menuSheet(d.name(), Fs.rel(project, d.file), items, new int[]{Ic.CLOSE, Ic.CLOSE, Ic.CLOSE, Ic.COPY, Ic.REFRESH}, -1, w -> {
-			if (w == 0) closeDoc(d);
-			else if (w == 1) closeOthers(d);
-			else if (w == 2) closeAll();
-			else if (w == 3) copyText("path", Fs.rel(project, d.file));
+		String[] items = {d.pinned ? "Unpin tab" : "Pin tab", "Close", "Close others (keep pinned)", "Close all (keep pinned)", "Copy path", "File commit history", "Reload from disk"};
+		menuSheet(d.name(), Fs.rel(project, d.file), items, new int[]{Ic.SPARK, Ic.CLOSE, Ic.CLOSE, Ic.CLOSE, Ic.COPY, Ic.HISTORY, Ic.REFRESH}, -1, w -> {
+			if (w == 0) {
+				d.pinned = !d.pinned;
+				refreshTabs();
+			} else if (w == 1) closeDoc(d);
+			else if (w == 2) closeOthers(d);
+			else if (w == 3) closeAll();
+			else if (w == 4) copyText("path", Fs.rel(project, d.file));
+			else if (w == 5) openFileHistory(d.file);
 			else reloadFromDisk(d);
 		});
 	}
@@ -2053,10 +2373,14 @@ final class VCodeApp {
 
 	private void openFile(File f) {
 		if (f.isDirectory()) return;
+		if (DataViewerUi.isSqliteFile(f)) {
+			DataViewerUi.showSqlite(act, th, f);
+			return;
+		}
 		for (Doc d : docs) {
 			if (d.file.equals(f)) {
 				showDoc(d);
-				if (explorerOpen) toggleExplorer();
+				if (explorerOpen && !dockedExplorer) toggleExplorer();
 				return;
 			}
 		}
@@ -2075,7 +2399,7 @@ final class VCodeApp {
 		bind(pane(), d);
 		refreshTabs();
 		updateStatus();
-		if (explorerOpen) toggleExplorer();
+		if (explorerOpen && !dockedExplorer) toggleExplorer();
 		if (pane().ed.getVisibility() == View.VISIBLE) pane().ed.requestFocus();
 	}
 
@@ -2085,12 +2409,12 @@ final class VCodeApp {
 	}
 
 	private void closeOthers(Doc keep) {
-		for (Doc d : new ArrayList<Doc>(docs)) if (d != keep) closeDoc(d);
+		for (Doc d : new ArrayList<Doc>(docs)) if (d != keep && !d.pinned) closeDoc(d);
 		showDoc(keep);
 	}
 
 	private void closeAll() {
-		for (Doc d : new ArrayList<Doc>(docs)) closeDoc(d);
+		for (Doc d : new ArrayList<Doc>(docs)) if (!d.pinned) closeDoc(d);
 	}
 
 	private void closeDoc(final Doc d) {
@@ -2341,9 +2665,11 @@ final class VCodeApp {
 
 	private void toggleExplorer() {
 		explorerOpen = !explorerOpen;
-		explorerPanel.setVisibility(explorerOpen ? View.VISIBLE : View.GONE);
-		scrim.setVisibility(explorerOpen ? View.VISIBLE : View.GONE);
+		if (explorerPanel != null) explorerPanel.setVisibility(explorerOpen ? View.VISIBLE : View.GONE);
+		if (explorerDivider != null) explorerDivider.setVisibility(dockedExplorer && explorerOpen ? View.VISIBLE : View.GONE);
+		if (scrim != null) scrim.setVisibility(!dockedExplorer && explorerOpen ? View.VISIBLE : View.GONE);
 		if (explorerOpen) {
+			if (!dockedExplorer && overlays != null) overlays.hideAll();
 			refreshExplorer();
 			withFiles(() -> {
 			});
@@ -2352,34 +2678,55 @@ final class VCodeApp {
 
 	private void fileMenu(final File f) {
 		final File parent = f.isDirectory() ? f : f.getParentFile();
-		String[] items = {"New file here", "New folder here", "Rename", "Move to…", "Duplicate", "Copy path", "Delete"};
-		menuSheet(f.getName(), Fs.rel(project, f), items, new int[]{Ic.FILE_PLUS, Ic.FOLDER_PLUS, Ic.EDIT, Ic.FOLDER_OPEN, Ic.COPY, Ic.FILE, Ic.TRASH}, 6, w -> {
-			switch (w) {
-				case 0: createIn(parent, false); break;
-				case 1: createIn(parent, true); break;
-				case 2: ask("Rename", "name", f.getName(), s -> {
-					File t = new File(f.getParentFile(), Fs.safeName(s));
-					if (t.exists()) toast("Already exists");
-					else if (f.renameTo(t)) fileMoved(f, t);
-					else toast("Rename failed");
-				}); break;
-				case 3: moveDialog(f); break;
-				case 4: {
-					File t = new File(f.getParentFile(), "copy_" + f.getName());
-					int k = 2;
-					while (t.exists()) t = new File(f.getParentFile(), "copy" + k++ + "_" + f.getName());
-					if (!Fs.copy(f, t)) toast("Copy failed");
-					invalidateCache();
-					refreshExplorer();
-					break;
-				}
-				case 5: copyText("path", Fs.rel(project, f)); break;
-				default: confirm("Delete " + f.getName() + "?", "Delete", () -> {
-					fileGone(f);
-					Fs.delete(f);
-					invalidateCache();
-					refreshExplorer();
-				});
+		final boolean isJson = DataViewerUi.isJsonFile(f);
+		final boolean isSql = DataViewerUi.isSqliteFile(f);
+		ArrayList<String> itemList = new ArrayList<String>();
+		ArrayList<Integer> iconList = new ArrayList<Integer>();
+		itemList.add("New file here"); iconList.add(Ic.FILE_PLUS);
+		itemList.add("New folder here"); iconList.add(Ic.FOLDER_PLUS);
+		itemList.add("Rename"); iconList.add(Ic.EDIT);
+		itemList.add("Move to…"); iconList.add(Ic.FOLDER_OPEN);
+		itemList.add("Duplicate"); iconList.add(Ic.COPY);
+		itemList.add("Copy path"); iconList.add(Ic.FILE);
+		if (!f.isDirectory()) {
+			itemList.add("Git history & diff"); iconList.add(Ic.HISTORY);
+		}
+		if (isJson || isSql) {
+			itemList.add(isSql ? "Inspect SQLite tables" : "Inspect JSON tree"); iconList.add(Ic.BOX);
+		}
+		final int delIdx = itemList.size();
+		itemList.add("Delete"); iconList.add(Ic.TRASH);
+		int[] icons = new int[iconList.size()];
+		for (int i = 0; i < icons.length; i++) icons[i] = iconList.get(i);
+		menuSheet(f.getName(), Fs.rel(project, f), itemList.toArray(new String[0]), icons, delIdx, w -> {
+			if (w == 0) createIn(parent, false);
+			else if (w == 1) createIn(parent, true);
+			else if (w == 2) ask("Rename", "name", f.getName(), s -> {
+				File t = new File(f.getParentFile(), Fs.safeName(s));
+				if (t.exists()) toast("Already exists");
+				else if (f.renameTo(t)) fileMoved(f, t);
+				else toast("Rename failed");
+			});
+			else if (w == 3) moveDialog(f);
+			else if (w == 4) {
+				File t = new File(f.getParentFile(), "copy_" + f.getName());
+				int k = 2;
+				while (t.exists()) t = new File(f.getParentFile(), "copy" + k++ + "_" + f.getName());
+				if (!Fs.copy(f, t)) toast("Copy failed");
+				invalidateCache();
+				refreshExplorer();
+			} else if (w == 5) copyText("path", Fs.rel(project, f));
+			else if (w == delIdx) confirm("Delete " + f.getName() + "?", "Delete", () -> {
+				fileGone(f);
+				Fs.delete(f);
+				invalidateCache();
+				refreshExplorer();
+			});
+			else {
+				String chosen = itemList.get(w);
+				if (chosen.startsWith("Git history")) openFileHistory(f);
+				else if (isSql) DataViewerUi.showSqlite(act, th, f);
+				else if (isJson) DataViewerUi.showJson(act, th, f, () -> openFile(f));
 			}
 		});
 	}
@@ -2453,7 +2800,7 @@ final class VCodeApp {
 	private void quickMenu(View anchor) {
 		new Sheet(act, th).title(project == null ? "Project" : project.getName(), "Tools and project actions")
 				.tile(Ic.SAVE, "Save all", false, () -> saveAll(true))
-				.tile(Ic.SEARCH, "Find", false, () -> searchDialog(false))
+				.tile(Ic.SEARCH, "Find", false, this::openInlineFind)
 				.tile(Ic.WARN, "Problems", false, () -> diagnosticsDialog())
 				.tile(Ic.SPLIT, split ? "Close split" : "Split view", split, () -> toggleSplit())
 				.tile(Ic.DESKTOP, livePreview ? "Close live" : "Live preview", livePreview, () -> toggleLive())
@@ -2464,16 +2811,39 @@ final class VCodeApp {
 					buildSheet();
 				})
 				.action(Ic.HISTORY, "Version control", "Local commits, diffs, branches, and restore", false, this::openGitSheet)
+				.action(Ic.HISTORY, "File history & diff", "Commit snapshots & restore for active file", false, () -> {
+					Pane p = pane();
+					if (p == null || p.doc == null) toast("Open a file first");
+					else openFileHistory(p.doc.file);
+				})
 				.action(Ic.COMMAND, "Code outline", "Jump to classes, functions, fields & XML IDs", false, this::openOutline)
 				.action(Ic.SEARCH, "Jump to definition", "Go to symbol or XML ID declaration across project", false, this::jumpToDefinitionAtCaret)
+				.action(Ic.SEARCH, "Find all references", "Grouped project-wide symbol references with previews", false, this::openReferencesAtCaret)
 				.action(Ic.EDIT, "Rename symbol", "Safely rename symbol across all project files", false, this::renameSymbolSheet)
+				.action(Ic.SPARK, "Code cleanup & imports", "Analyze unused imports and dead code with 1-tap cleanup", false, this::openCodeCleanup)
 				.action(Ic.COMMAND, "Format document", "Smart indentation for Java, Kotlin, XML & JSON", false, this::formatDocument)
+				.action(Ic.SPARK, "AI Studio & Helpers", "Inline actions, task planner, regex tester & snippet creator", false, this::openAiActions)
+				.action(Ic.PLAY, "Run Console (Java/Kotlin/JS)", "Instant on-device compile/runtime, stdin & stdout history", false, this::runConsoleActive)
+				.action(Ic.DESKTOP, (splitPreview != null && splitPreview.isShowing()) ? "Close split web preview" : "Split web preview", "Side-by-side auto-reloading HTML/CSS/JS preview", false, this::toggleSplitPreview)
+				.action(Ic.GRID, "Asset & Drawable Browser", "Preview drawables/SVGs, create Vector XML & import images", false, this::openAssetBrowser)
+				.action(Ic.BOX, "JSON & SQLite Viewer", "Inspect JSON key trees and SQLite tables/rows", false, this::openDataViewer)
+				.action(Ic.TRASH, "Build Cache & Storage Cleaner", "Free device space from build & DEX caches safely", false, this::openStorageCleaner)
+				.action(Ic.CODE, "Custom snippets", "Create & manage personal autocomplete snippets", false, this::openSnippetsManager)
+				.action(Ic.SEARCH, "TODO & FIXME tracker", "Scan and jump to task comments across the project", false, this::openTodoTracker)
+				.action(Ic.SPARK, "App Icon & Splash Studio", "Generate adaptive XML icons, PNG mipmaps & splash", false, this::openAppIconStudio)
+				.action(Ic.EDIT, "Manifest & Permissions", "Visual AndroidManifest.xml & permissions editor", false, this::openManifestEditor)
+				.action(Ic.GRID, "Material 3 Theme Studio", "Live palette preview, WCAG contrast & XML/Compose export", false, this::openThemeStudio)
+				.action(Ic.EXTERNAL, "REST API Tester", "Send HTTP requests & copy Kotlin code", false, this::openApiTester)
+				.action(Ic.BOX, "APK Inspector", "Analyze APK size, DEX files, ABIs, resources & entries", false, this::openApkInspector)
+				.action(Ic.WARN, "Git Safety & .gitignore", "Pre-commit secret scan & 1-tap ignore templates", false, this::openGitGuard)
+				.action(Ic.COMMAND, "Keyboard Shortcuts", "Hardware keyboard shortcut overlay & 1-tap actions", false, this::openShortcutsOverlay)
 				.action(Ic.COMMAND, "Console & Logcat", "Live process logcat and IDE output", false, () -> ConsoleSheetUi.show(act, th, io, prompt -> openAiWithPrompt(prompt, true)))
 				.action(Ic.DESKTOP, "Design layout", "Drag-and-drop editor for the open .xml layout", false, () -> openDesigner())
 				.action(Ic.BOX, "Dependencies", "Inspect libraries, add presets & search Maven", false, () -> libraryPicker())
 				.action(Ic.BOX, "Release signing & R8", "Custom keystore signing and code shrinking", false, this::openReleaseConfig)
 				.action(Ic.BOX, "Build Tools Manager", "Kotlin compiler, Compose plugin, libraries & imports", false, this::openBuildTools)
-				.action(Ic.ZIP, "Export project", ".poc or ZIP backup", false, () -> exportZip(project))
+				.action(Ic.ZIP, "Import ZIP project", "Open a .zip or .poc project archive", false, this::pickZip)
+				.action(Ic.ZIP, "Export project as ZIP", "Standard .zip backup without build caches", false, () -> exportZip(project))
 				.action(Ic.GEAR, "Settings", "Theme, font and editor options", false, () -> settingsDialog())
 				.divider()
 				.action(Ic.CLOSE, "Close project", "Back to the home screen", true, () -> closeProject())
@@ -2557,6 +2927,434 @@ final class VCodeApp {
 		buildPanes();
 		refreshTabs();
 		updateStatus();
+	}
+
+	private void applySplitPreviewLayout() {
+		if (splitWrap == null || editorsBox == null) return;
+		boolean portrait = act.getResources().getDisplayMetrics().heightPixels > act.getResources().getDisplayMetrics().widthPixels;
+		splitWrap.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+		boolean on = splitPreview != null && splitPreview.isShowing();
+		if (splitPreviewHandle != null) splitPreviewHandle.setVisibility(on ? View.VISIBLE : View.GONE);
+		editorsBox.setLayoutParams(new LinearLayout.LayoutParams(portrait ? -1 : 0, portrait ? 0 : -1, on ? splitRatio : 1f));
+		if (splitPreview != null) {
+			splitPreview.build().setLayoutParams(new LinearLayout.LayoutParams(portrait ? -1 : 0, portrait ? 0 : -1, 1f - splitRatio));
+		}
+	}
+
+	private void applyPaneWeights() {
+		if (editorsBox == null || editorsBox.getChildCount() < 3) return;
+		boolean portrait = act.getResources().getDisplayMetrics().heightPixels > act.getResources().getDisplayMetrics().widthPixels;
+		View first = editorsBox.getChildAt(0);
+		View second = editorsBox.getChildAt(2);
+		first.setLayoutParams(new LinearLayout.LayoutParams(portrait ? -1 : 0, portrait ? 0 : -1, splitRatio));
+		second.setLayoutParams(new LinearLayout.LayoutParams(portrait ? -1 : 0, portrait ? 0 : -1, 1f - splitRatio));
+	}
+
+	private void toggleSplitPreview() {
+		if (splitPreview == null || project == null) return;
+		if (splitPreview.isShowing()) {
+			splitPreview.hide();
+			applySplitPreviewLayout();
+			return;
+		}
+		Pane p = pane();
+		File target = WebSplitPreview.resolveHtmlTarget(project, p != null && p.doc != null ? p.doc.file : null);
+		if (target == null) {
+			toast("Open an .html file or add index.html to preview");
+			return;
+		}
+		if (livePreview || xmlSplit) {
+			livePreview = false;
+			xmlSplit = false;
+			if (live != null) {
+				live.destroy();
+				live = null;
+			}
+			xmlHost = null;
+			buildPanes();
+		}
+		saveAll(false);
+		splitPreview.show(target);
+		applySplitPreviewLayout();
+	}
+
+	private void openSnippetsManager() {
+		Pane p = pane();
+		String langId = (p != null && p.doc != null && p.doc.file != null) ? Lang.forFile(p.doc.file.getName()).id : "all";
+		SnippetStore.openManager(act, th, langId, () -> toast("Snippets updated"));
+	}
+
+	private void openAiActions() {
+		if (project == null) return;
+		Pane p = pane();
+		String fileName = (p != null && p.doc != null && p.doc.file != null) ? p.doc.file.getName() : "";
+		String langId = (p != null && p.doc != null && p.doc.file != null) ? Lang.forFile(p.doc.file.getName()).id : "code";
+		String snippet = "";
+		boolean hasSel = false;
+		if (p != null && p.doc != null) {
+			int s = Math.max(0, p.ed.getSelectionStart());
+			int e = Math.max(0, p.ed.getSelectionEnd());
+			CharSequence txt = p.ed.getText();
+			if (e > s && e <= txt.length()) {
+				snippet = txt.subSequence(s, e).toString();
+				hasSel = true;
+			} else {
+				snippet = txt.toString();
+			}
+		}
+		AiActionsUi.show(act, th, project, fileName, langId, snippet, hasSel, new AiActionsUi.Host() {
+			@Override
+			public void sendToAi(String prompt, boolean autoSend) {
+				openAiWithPrompt(prompt, autoSend);
+			}
+
+			@Override
+			public void openSnippetsManager(String id) {
+				SnippetStore.openManager(act, th, id, () -> toast("Snippets updated"));
+			}
+		});
+	}
+
+	private void openAppIconStudio() {
+		if (project == null) return;
+		AppIconStudioUi.show(act, th, project, () -> {
+			invalidateCache();
+			refreshExplorer();
+		});
+	}
+
+	private void openManifestEditor() {
+		if (project == null) return;
+		ManifestEditorUi.show(act, th, project, () -> {
+			File mf = ManifestEditorUi.findManifest(project);
+			if (mf != null) reloadDocsFromDisk(new ArrayList<File>(Collections.singletonList(mf)));
+		});
+	}
+
+	private void openThemeStudio() {
+		if (project == null) return;
+		ThemeStudioUi.show(act, th, project, () -> {
+			invalidateCache();
+			refreshExplorer();
+		});
+	}
+
+	private void openApiTester() {
+		ApiTesterUi.show(act, th);
+	}
+
+	private void openApkInspector() {
+		if (project == null) return;
+		ApkInspectorUi.show(act, th, project);
+	}
+
+	private void openTodoTracker() {
+		if (project == null) return;
+		TodoTrackerUi.show(act, th, project, io, (file, line1) -> {
+			openFile(file);
+			Pane cur = pane();
+			if (cur != null && cur.doc != null) cur.ed.gotoLine(line1);
+		});
+	}
+
+	private void openGitGuard() {
+		if (project == null) return;
+		GitGuardUi.show(act, th, project, io, this::openGitSheet);
+	}
+
+	private void runConsoleActive() {
+		if (project == null) return;
+		Pane p = pane();
+		if (p == null || p.doc == null || !ConsoleRunner.isRunnableConsoleFile(p.doc.file)) {
+			toast("Open a .java, .kt, or .js file to run");
+			return;
+		}
+		saveAll(false);
+		ConsoleRunner.runInSheet(act, th, project, p.doc.file, this::openBuildTools);
+	}
+
+	private boolean isWideWorkspace() {
+		android.util.DisplayMetrics dm = act.getResources().getDisplayMetrics();
+		float widthDp = dm.widthPixels / Math.max(1f, dm.density);
+		return widthDp >= 720f || (dm.widthPixels > dm.heightPixels && widthDp >= 600f);
+	}
+
+	private View makeSplitHandle(final boolean portrait, final Runnable onApply) {
+		final FrameLayout handle = new FrameLayout(act);
+		handle.setBackgroundColor(th.bar);
+		View pill = new View(act);
+		pill.setBackground(rounded(th.muted, 4));
+		handle.addView(pill, new FrameLayout.LayoutParams(portrait ? dp(36) : dp(3), portrait ? dp(3) : dp(36), Gravity.CENTER));
+		handle.setLayoutParams(new LinearLayout.LayoutParams(portrait ? -1 : dp(10), portrait ? dp(10) : -1));
+		final long[] lastTap = {0};
+		handle.setOnTouchListener((v, ev) -> {
+			View parent = (View) handle.getParent();
+			if (parent == null) return false;
+			int span = portrait ? parent.getHeight() : parent.getWidth();
+			if (span <= 0) return false;
+			switch (ev.getActionMasked()) {
+				case MotionEvent.ACTION_DOWN:
+					long now = System.currentTimeMillis();
+					if (now - lastTap[0] < 280) {
+						splitRatio = 0.5f;
+						onApply.run();
+					}
+					lastTap[0] = now;
+					return true;
+				case MotionEvent.ACTION_MOVE:
+					int[] loc = new int[2];
+					parent.getLocationOnScreen(loc);
+					float pos = portrait ? (ev.getRawY() - loc[1]) : (ev.getRawX() - loc[0]);
+					splitRatio = Math.max(0.2f, Math.min(0.8f, pos / span));
+					onApply.run();
+					return true;
+				default:
+					return false;
+			}
+		});
+		return handle;
+	}
+
+	private void refreshBreadcrumb() {
+		if (breadcrumbBar == null || breadcrumbRow == null) return;
+		breadcrumbRow.removeAllViews();
+		Pane cp = pane();
+		if (project == null || cp == null || cp.doc == null || cp.doc.file == null) {
+			breadcrumbBar.setVisibility(View.GONE);
+			return;
+		}
+		breadcrumbBar.setVisibility(View.VISIBLE);
+		String rel = Fs.rel(project, cp.doc.file);
+		String[] parts = rel.split("/");
+		TextView rootChip = tv(project.getName(), 12, th.accent);
+		rootChip.setTypeface(Typeface.DEFAULT_BOLD);
+		rootChip.setPadding(dp(6), dp(4), dp(6), dp(4));
+		rootChip.setOnClickListener(v -> {
+			if (!explorerOpen) toggleExplorer();
+		});
+		breadcrumbRow.addView(rootChip);
+
+		File walk = project;
+		for (int i = 0; i < parts.length; i++) {
+			String segName = parts[i];
+			if (segName.isEmpty()) continue;
+			TextView sep = tv(" › ", 12, th.muted);
+			breadcrumbRow.addView(sep);
+			walk = new File(walk, segName);
+			final File target = walk;
+			final boolean isLast = (i == parts.length - 1);
+			TextView segTv = tv(segName, 12, isLast ? th.fg : th.muted);
+			if (isLast) segTv.setTypeface(Typeface.DEFAULT_BOLD);
+			segTv.setPadding(dp(5), dp(4), dp(5), dp(4));
+			segTv.setOnClickListener(v -> {
+				if (isLast) {
+					openOutline();
+				} else {
+					for (File cur = target; cur != null && !cur.equals(project) && Fs.isInside(project, cur); cur = cur.getParentFile()) {
+						expanded.add(cur.getPath());
+					}
+					if (!explorerOpen) toggleExplorer();
+					else refreshExplorer();
+				}
+			});
+			breadcrumbRow.addView(segTv);
+		}
+		breadcrumbBar.post(() -> breadcrumbBar.fullScroll(View.FOCUS_RIGHT));
+	}
+
+	private LinearLayout buildInlineFindBar() {
+		LinearLayout bar = new LinearLayout(act);
+		bar.setOrientation(LinearLayout.HORIZONTAL);
+		bar.setGravity(Gravity.CENTER_VERTICAL);
+		bar.setBackgroundColor(th.bar);
+		bar.setPadding(dp(8), dp(4), dp(4), dp(4));
+		bar.setVisibility(View.GONE);
+
+		inlineFindInput = new EditText(act);
+		inlineFindInput.setHint("Find in file…");
+		inlineFindInput.setHintTextColor(th.muted);
+		inlineFindInput.setTextColor(th.fg);
+		inlineFindInput.setTextSize(13);
+		inlineFindInput.setSingleLine(true);
+		inlineFindInput.setBackground(rounded(th.bg, 10));
+		inlineFindInput.setPadding(dp(10), dp(7), dp(10), dp(7));
+		inlineFindInput.addTextChangedListener(new TextWatcher() {
+			public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+			public void onTextChanged(CharSequence s, int a, int b, int c) { applyInlineFind(s.toString()); }
+			public void afterTextChanged(Editable s) {}
+		});
+		bar.addView(inlineFindInput, new LinearLayout.LayoutParams(0, -2, 1f));
+
+		inlineFindCount = tv("0/0", 11, th.muted);
+		inlineFindCount.setTypeface(Typeface.MONOSPACE);
+		inlineFindCount.setPadding(dp(8), 0, dp(4), 0);
+		bar.addView(inlineFindCount);
+
+		TextView prevBtn = iconTextBtn("▲", v -> stepInlineFind(-1));
+		TextView nextBtn = iconTextBtn("▼", v -> stepInlineFind(1));
+		TextView projBtn = iconTextBtn("All", v -> { closeInlineFind(); searchDialog(false); });
+		ImageView closeBtn = iconBtn(Ic.CLOSE, v -> closeInlineFind());
+		bar.addView(prevBtn);
+		bar.addView(nextBtn);
+		bar.addView(projBtn);
+		bar.addView(closeBtn);
+		return bar;
+	}
+
+	private TextView iconTextBtn(String label, View.OnClickListener l) {
+		TextView tv = tv(label, 12, th.fg);
+		tv.setTypeface(Typeface.DEFAULT_BOLD);
+		tv.setGravity(Gravity.CENTER);
+		tv.setMinimumWidth(dp(40));
+		tv.setMinimumHeight(dp(48));
+		tv.setPadding(dp(8), dp(6), dp(8), dp(6));
+		tv.setBackground(ripple(0, 8));
+		tv.setOnClickListener(l);
+		return tv;
+	}
+
+	private void openInlineFind() {
+		Pane p = pane();
+		if (p == null || p.doc == null) {
+			searchDialog(false);
+			return;
+		}
+		if (inlineFindBar != null) {
+			inlineFindBar.setVisibility(View.VISIBLE);
+			String sel = p.ed.wordAtCaret();
+			if (inlineFindInput.getText().length() == 0 && !sel.isEmpty()) {
+				inlineFindInput.setText(sel);
+				inlineFindInput.setSelection(sel.length());
+			} else {
+				applyInlineFind(inlineFindInput.getText().toString());
+			}
+			inlineFindInput.requestFocus();
+		}
+	}
+
+	private void closeInlineFind() {
+		if (inlineFindBar != null) inlineFindBar.setVisibility(View.GONE);
+		Pane p = pane();
+		if (p != null && p.ed != null) p.ed.clearSearchHighlight();
+	}
+
+	private void applyInlineFind(String q) {
+		Pane p = pane();
+		if (p == null || p.ed == null) return;
+		p.ed.setSearchHighlight(q, false, false, false);
+		updateInlineFindCounter(p.ed);
+	}
+
+	private void stepInlineFind(int delta) {
+		Pane p = pane();
+		if (p == null || p.ed == null) return;
+		p.ed.jumpSearchMatch(delta);
+		updateInlineFindCounter(p.ed);
+	}
+
+	private void updateInlineFindCounter(CodeEditor ed) {
+		if (inlineFindCount == null || ed == null) return;
+		int tot = ed.searchMatchCount();
+		int idx = ed.searchCurrentIndex();
+		inlineFindCount.setText(tot == 0 ? "0/0" : idx + "/" + tot);
+		inlineFindCount.setTextColor(tot > 0 ? th.accent : th.muted);
+	}
+
+	private void openReferencesAtCaret() {
+		if (project == null) return;
+		Pane p = pane();
+		if (p == null || p.ed == null) {
+			toast("Open a file first");
+			return;
+		}
+		String sym = p.ed.wordAtCaret();
+		if (sym.length() == 0) {
+			toast("Place cursor on an identifier first");
+			return;
+		}
+		HashMap<File, String> openMap = new HashMap<File, String>();
+		for (Doc d : docs) {
+			if (d.dirty) openMap.put(d.file, d.text);
+		}
+		ReferencesSheetUi.show(act, th, project, sym, openMap, io, (file, line1) -> {
+			openFile(file);
+			main.postDelayed(() -> {
+				Pane cur = pane();
+				if (cur != null && cur.ed != null) cur.ed.gotoLine(line1);
+			}, 120);
+		});
+	}
+
+	private void openCodeCleanup() {
+		Pane p = pane();
+		if (p == null || p.doc == null) {
+			toast("Open a Java or Kotlin file first");
+			return;
+		}
+		String raw = p.ed.getText().toString();
+		Lang lang = Lang.forFile(p.doc.file.getName());
+		CodeCleanup.show(act, th, p.doc.file, raw, lang, () -> {
+			String cleaned = CodeCleanup.removeUnusedImports(raw, lang);
+			if (!cleaned.equals(raw)) {
+				p.ed.unfoldAll();
+				replaceDoc(cleaned, "Removed unused imports");
+			}
+		}, line1 -> {
+			Pane cur = pane();
+			if (cur != null && cur.doc != null) cur.ed.gotoLine(line1);
+		});
+	}
+
+	private void openFileHistory(File file) {
+		if (project == null || file == null) return;
+		FileHistoryUi.show(act, th, project, file, () -> {
+			ArrayList<File> one = new ArrayList<File>();
+			one.add(file);
+			reloadDocsFromDisk(one);
+		});
+	}
+
+	private void openAssetBrowser() {
+		if (project == null) return;
+		AssetBrowserUi.show(act, th, project, io, this::importAssetDocument, this::openFile);
+	}
+
+	private void importAssetDocument() {
+		Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+		i.addCategory(Intent.CATEGORY_OPENABLE);
+		i.setType("*/*");
+		i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "image/svg+xml", "text/xml"});
+		act.startActivityForResult(i, REQ_ASSET_IMPORT);
+	}
+
+	private void openStorageCleaner() {
+		StorageCleanerUi.show(act, th, project, io, () -> {
+			invalidateCache();
+			refreshExplorer();
+		});
+	}
+
+	private void openDataViewer() {
+		if (project == null) return;
+		Pane p = pane();
+		if (p != null && p.doc != null && DataViewerUi.isJsonFile(p.doc.file)) {
+			saveAll(false);
+			DataViewerUi.showJson(act, th, p.doc.file, null);
+			return;
+		}
+		DataViewerUi.showProjectPicker(act, th, project, this::openFile);
+	}
+
+	private void openShortcutsOverlay() {
+		ShortcutHelpUi.show(act, th, action -> {
+			if (action.equals("omnibar_files")) omnibar("");
+			else if (action.equals("omnibar_cmd")) omnibar(">");
+			else if (action.equals("find_inline")) openInlineFind();
+			else if (action.equals("find_project")) searchDialog(false);
+			else if (action.equals("comment")) ed(e -> e.toggleComment());
+			else if (action.equals("dup")) ed(e -> e.duplicateLine());
+			else listener(pane()).onAction(action);
+		});
 	}
 
 	private void toggleXml() {
@@ -3020,7 +3818,8 @@ final class VCodeApp {
 			if (p != null && p.doc != null) reloadFromDisk(p.doc);
 			else toast("Open a file first");
 		}));
-		c.add(new Cmd("File", "Export project (.poc / ZIP)", "", () -> exportZip(project)));
+		c.add(new Cmd("File", "Import project (.zip / .poc)", "", this::pickZip));
+		c.add(new Cmd("File", "Export project as ZIP", "", () -> exportZip(project)));
 		c.add(new Cmd("File", "Close project", "", () -> closeProject()));
 
 		c.add(new Cmd("Edit", "Undo", "Ctrl+Z", () -> ed(e -> e.undo())));
@@ -3048,17 +3847,39 @@ final class VCodeApp {
 		c.add(new Cmd("Format", "lowercase selection", "", () -> transform(s -> s.toLowerCase(Locale.ROOT), "Lowercased")));
 
 		c.add(new Cmd("Search", "Code outline / Jump to symbol", "Ctrl+O", this::openOutline));
-		c.add(new Cmd("Search", "Jump to definition", "", this::jumpToDefinitionAtCaret));
+		c.add(new Cmd("Search", "Jump to definition", "Alt+Enter", this::jumpToDefinitionAtCaret));
+		c.add(new Cmd("Search", "Find all references", "Shift+F12", this::openReferencesAtCaret));
 		c.add(new Cmd("Edit", "Rename symbol across project", "", this::renameSymbolSheet));
-		c.add(new Cmd("Search", "Find & replace in project", "Ctrl+F", () -> searchDialog(false)));
-		c.add(new Cmd("Search", "Find in this file", "", () -> searchDialog(true)));
+		c.add(new Cmd("Format", "Code cleanup (remove unused imports)", "Alt+O", this::openCodeCleanup));
+		c.add(new Cmd("Search", "Find in this file (inline highlights)", "Ctrl+F", this::openInlineFind));
+		c.add(new Cmd("Search", "Find & replace in project", "Ctrl+Shift+F", () -> searchDialog(false)));
 		c.add(new Cmd("Search", "Problems", "", () -> diagnosticsDialog()));
 		c.add(new Cmd("Git", "Version control (commits, diffs, branches)", "", this::openGitSheet));
+		c.add(new Cmd("Git", "File commit history & diff", "", () -> {
+			Pane p = pane();
+			if (p != null && p.doc != null) openFileHistory(p.doc.file);
+			else toast("Open a file first");
+		}));
 		c.add(new Cmd("View", "Console & Logcat", "", () -> ConsoleSheetUi.show(act, th, io, prompt -> openAiWithPrompt(prompt, true))));
 
 		c.add(new Cmd("View", "Toggle explorer", "Ctrl+B", () -> toggleExplorer()));
 		c.add(new Cmd("View", "Toggle split editor", "", () -> toggleSplit()));
 		c.add(new Cmd("View", "Toggle live preview", "", () -> toggleLive()));
+		c.add(new Cmd("View", "Toggle split web preview", "", this::toggleSplitPreview));
+		c.add(new Cmd("View", "Keyboard Shortcuts & Quick Actions", "", this::openShortcutsOverlay));
+		c.add(new Cmd("Edit", "Custom snippets manager", "", this::openSnippetsManager));
+		c.add(new Cmd("AI", "AI Studio (Explain, Refactor, Plan, Regex)", "", this::openAiActions));
+		c.add(new Cmd("Tools", "Asset & Drawable Browser", "", this::openAssetBrowser));
+		c.add(new Cmd("Tools", "JSON & SQLite File Viewer", "", this::openDataViewer));
+		c.add(new Cmd("Tools", "Build Cache & Storage Cleaner", "", this::openStorageCleaner));
+		c.add(new Cmd("Tools", "App Icon & Splash Studio", "", this::openAppIconStudio));
+		c.add(new Cmd("Tools", "Manifest & Permissions Editor", "", this::openManifestEditor));
+		c.add(new Cmd("Tools", "Material 3 Theme Studio", "", this::openThemeStudio));
+		c.add(new Cmd("Tools", "REST API Tester", "", this::openApiTester));
+		c.add(new Cmd("Tools", "APK Inspector", "", this::openApkInspector));
+		c.add(new Cmd("Search", "TODO & FIXME Tracker", "", this::openTodoTracker));
+		c.add(new Cmd("Git", "Pre-commit Secret Scan & .gitignore", "", this::openGitGuard));
+		c.add(new Cmd("Build", "Run Java / Kotlin / JS console snippet", "Ctrl+Enter", this::runConsoleActive));
 		c.add(new Cmd("View", "Preview Android XML layout (split)", "Ctrl+Enter", () -> toggleXml()));
 		c.add(new Cmd("Build", "Build APK", "", () -> { saveAll(false); buildSheet(); }));
 		c.add(new Cmd("Build", "Dependency Manager", "", this::libraryPicker));
@@ -3807,6 +4628,11 @@ final class VCodeApp {
 		Pane xp = pane();
 		if (xp != null && xp.doc != null && XmlPreview.isXml(xp.doc.name())) {
 			toggleXml();
+			return;
+		}
+		if (!GitHubBuild.isGradleProject(project) && xp != null && xp.doc != null && ConsoleRunner.isRunnableConsoleFile(xp.doc.file)) {
+			saveAll(false);
+			ConsoleRunner.runInSheet(act, th, project, xp.doc.file, this::openBuildTools);
 			return;
 		}
 		saveAll(false);
@@ -5201,12 +6027,22 @@ final class VCodeApp {
 			bar.addView(textBtn(s.saved ? "Save again" : "Save APK", true, v -> GitHubBuild.saveApk(act)), half);
 		} else {
 			bar.addView(textBtn("Retry", false, v -> GitHubBuild.reset()), half);
-			if (log != null && log.hasErrors()) {
+			boolean needsTools = s.error != null && (s.error.contains("Build Tools Manager")
+					|| s.error.contains("Kotlin Compiler") || s.error.contains("Compose Compiler"));
+			if (needsTools) {
+				bar.addView(textBtn("Build Tools", true, v -> {
+					buildDlg.dismiss();
+					openBuildTools();
+				}), half);
+			} else if (log != null && log.hasErrors()) {
 				bar.addView(textBtn("Fix with AI", true, v -> {
 					buildDlg.dismiss();
 					aiPanel();
-					aiSubmit("The Android build failed. Fix these errors by editing the project files, then tell me what you changed.\n\n" + log.summary());
+					java.util.List<BuildErrorFixer.ParsedError> parsed = BuildErrorFixer.parse(log.text);
+					aiSubmit(BuildErrorFixer.buildAutoFixPrompt(log.summary(), log.text, parsed, 1));
 				}), half);
+			} else if (s.error != null && s.error.length() > 0) {
+				bar.addView(textBtn("Copy error", true, v -> copyText("build error", s.error)), half);
 			} else if (s.webUrl.length() > 0) {
 				bar.addView(textBtn("Open on GitHub", true, v -> act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(s.webUrl)))), half);
 			}

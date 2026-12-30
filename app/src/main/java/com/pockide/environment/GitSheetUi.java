@@ -670,7 +670,7 @@ final class GitSheetUi {
 				TextView pNote = tv("Creates a direct commit via GitHub Git Data API — does not trigger Actions builds.", 11, th.muted, false);
 				pNote.setPadding(0, dp(2), 0, dp(8));
 				pushCard.addView(pNote);
-				final EditText msgIn = field("Commit message", "Update from PocketSyntax", false);
+				final EditText msgIn = field("Commit message", "Update from Pocket IDE", false);
 				pushCard.addView(msgIn, new LinearLayout.LayoutParams(-1, -2));
 
 				TextView pushBtn = chip("Push Commit Now", unresolved == 0, v -> {

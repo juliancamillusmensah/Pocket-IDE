@@ -68,6 +68,8 @@ final class AndroidTemplates {
 			Fs.write(new File(dir, "app/build.gradle"), kotlinAppGradle(pkg, o.compileSdk, o.minSdk, o.targetSdk, Math.max(1, o.versionCode), o.versionName));
 			Fs.write(new File(dir, pp + "MainActivity.kt"), emptyViewsKtMainActivity(pkg));
 			Fs.write(new File(dir, res + "layout/activity_main.xml"), emptyViewsLayout());
+		} else {
+			MoreTemplates.apply(dir, pkg, variant, o, appClassRel);
 		}
 	}
 

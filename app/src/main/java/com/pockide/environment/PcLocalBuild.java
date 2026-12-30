@@ -56,6 +56,7 @@ final class PcLocalBuild {
             p.targetSdk = num(gradle, "targetSdk(?:Version)?\\s*=?\\s*(\\d+)", 33);
             p.versionCode = num(gradle, "versionCode\\s*=?\\s*(\\d+)", 1);
             p.versionName = find(gradle, "versionName\\s*=?\\s*['\"]([^'\"]+)['\"]", "1.0");
+            p.javaVersion = parseJavaVersion(gradle);
 
             File work = new File(ctx.getCacheDir(), "localbuild/" + safe(projectDir.getName()));
             work.mkdirs();
@@ -135,6 +136,23 @@ final class PcLocalBuild {
         if (gradle == null || gradle.isEmpty()) return false;
         return gradle.contains("org.jetbrains.kotlin.plugin.compose")
                 || Pattern.compile("\\bcompose\\s*=?\\s*true\\b").matcher(gradle).find();
+    }
+
+    static String parseJavaVersion(String gradle) {
+        if (gradle == null || gradle.isEmpty()) return "1.8";
+        String jvm = find(gradle, "jvmTarget\\s*=?\\s*['\"]([^'\"]+)['\"]", null);
+        if (jvm != null) {
+            if (jvm.contains("17")) return "17";
+            if (jvm.contains("11")) return "11";
+            if (jvm.contains("1.8") || jvm.equals("8")) return "1.8";
+        }
+        String src = find(gradle, "sourceCompatibility\\s*=?\\s*(?:JavaVersion\\.VERSION_)?([0-9_]+)", null);
+        if (src != null) {
+            if (src.equals("17")) return "17";
+            if (src.equals("11")) return "11";
+            if (src.equals("1_8") || src.equals("8")) return "1.8";
+        }
+        return "1.8";
     }
 
     private static boolean usesSupportThemes(File res) {
