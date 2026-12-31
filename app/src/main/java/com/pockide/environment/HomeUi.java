@@ -1295,10 +1295,10 @@ final class HomeUi {
 	}
 
 	private void apksSheet() {
-		Sheet s = new Sheet(act, th).title("Built APKs", "Saved safely outside Android cache");
+		Sheet s = new Sheet(act, th).title("Built APKs", "Saved visibly in " + ApkVault.VISIBLE_FOLDER_LABEL);
 		final java.util.List<File> apks = ApkVault.listApks(act);
 		if (apks.isEmpty()) {
-			s.add(emptyState("No built APKs yet", "Any APK built on-device is automatically kept here so Android never wipes it."), 6);
+			s.add(emptyState("No built APKs yet", "Any APK built on-device is automatically saved in " + ApkVault.VISIBLE_FOLDER_LABEL + " so it shows up in your Files app."), 6);
 		} else {
 			if (apks.size() >= 2) {
 				TextView cmpBtn = text("Compare latest 2 APKs", 12, th.accent, true);
@@ -1318,16 +1318,20 @@ final class HomeUi {
 				LinearLayout actions = row();
 				actions.setPadding(0, dp(8), 0, 0);
 				TextView install = vaultChip("Install", true, v -> ApkVault.installApk(act, apk));
+				TextView save = vaultChip("Save", false, v -> ApkVault.saveToDownloadsWithFeedback(act, apk));
 				TextView share = vaultChip("Share", false, v -> ApkVault.shareApk(act, apk));
 				TextView inspect = vaultChip("Size", false, v -> showApkBreakdown(apk));
 				LinearLayout.LayoutParams a1 = new LinearLayout.LayoutParams(0, dp(48), 1f);
-				a1.rightMargin = dp(6);
+				a1.rightMargin = dp(5);
 				LinearLayout.LayoutParams a2 = new LinearLayout.LayoutParams(0, dp(48), 1f);
-				a2.rightMargin = dp(6);
+				a2.rightMargin = dp(5);
 				LinearLayout.LayoutParams a3 = new LinearLayout.LayoutParams(0, dp(48), 1f);
+				a3.rightMargin = dp(5);
+				LinearLayout.LayoutParams a4 = new LinearLayout.LayoutParams(0, dp(48), 1f);
 				actions.addView(install, a1);
-				actions.addView(share, a2);
-				actions.addView(inspect, a3);
+				actions.addView(save, a2);
+				actions.addView(share, a3);
+				actions.addView(inspect, a4);
 				card.addView(actions);
 				s.add(card, 6);
 			}

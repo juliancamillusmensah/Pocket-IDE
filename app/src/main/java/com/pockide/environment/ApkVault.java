@@ -1,10 +1,15 @@
 package com.pockide.environment;
 
 import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.widget.Toast;
 
 import java.io.File;
@@ -23,6 +28,8 @@ import java.util.List;
  */
 final class ApkVault {
 	private static final String DIR_NAME = "APK";
+	private static final String PUBLIC_REL = "PocketIDE/APK";
+	static final String VISIBLE_FOLDER_LABEL = "Downloads/PocketIDE/APK";
 	private static final String LOG_NAME = "last_build_crash.log";
 
 	private ApkVault() {}
@@ -56,10 +63,84 @@ final class ApkVault {
 				while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
 			}
 			if (dst.exists()) dst.delete();
-			if (tmp.renameTo(dst)) return dst;
+			if (tmp.renameTo(dst)) {
+				publishToDownloads(ctx, dst);
+				return dst;
+			}
 			tmp.delete();
 		} catch (Throwable ignored) {}
+		publishToDownloads(ctx, srcApk);
 		return srcApk;
+	}
+
+	/**
+	 * Copies the APK into the user-visible public folder Downloads/PocketIDE/APK/
+	 * using MediaStore.Downloads on Android 10+ (no storage permission needed).
+	 */
+	static String publishToDownloads(Context ctx, File apk) {
+		if (ctx == null || apk == null || !apk.isFile()) return null;
+		String fileName = apk.getName();
+		try {
+			if (Build.VERSION.SDK_INT >= 29) {
+				ContentResolver cr = ctx.getContentResolver();
+				String relPath = Environment.DIRECTORY_DOWNLOADS + "/" + PUBLIC_REL + "/";
+				// Replace any prior entry with the same name in Downloads/PocketIDE/APK
+				try (Cursor c = cr.query(
+						MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+						new String[]{MediaStore.MediaColumns._ID},
+						MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+						new String[]{fileName, relPath},
+						null)) {
+					while (c != null && c.moveToNext()) {
+						Uri old = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, String.valueOf(c.getLong(0)));
+						cr.delete(old, null, null);
+					}
+				} catch (Throwable ignored) {}
+
+				ContentValues cv = new ContentValues();
+				cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+				cv.put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive");
+				cv.put(MediaStore.MediaColumns.RELATIVE_PATH, relPath);
+				cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
+				Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+				if (uri != null) {
+					try (InputStream in = new FileInputStream(apk);
+						 java.io.OutputStream out = cr.openOutputStream(uri)) {
+						if (out == null) return null;
+						byte[] buf = new byte[16 * 1024];
+						int n;
+						while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+					}
+					ContentValues done = new ContentValues();
+					done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+					cr.update(uri, done, null, null);
+					return VISIBLE_FOLDER_LABEL + "/" + fileName;
+				}
+			} else {
+				File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+				File pubDir = new File(dl, PUBLIC_REL);
+				if (!pubDir.exists()) pubDir.mkdirs();
+				File outFile = new File(pubDir, fileName);
+				try (InputStream in = new FileInputStream(apk);
+					 FileOutputStream out = new FileOutputStream(outFile)) {
+					byte[] buf = new byte[16 * 1024];
+					int n;
+					while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+				}
+				return VISIBLE_FOLDER_LABEL + "/" + fileName;
+			}
+		} catch (Throwable ignored) {}
+		return null;
+	}
+
+	static void saveToDownloadsWithFeedback(Activity act, File apk) {
+		if (act == null || apk == null || !apk.isFile()) return;
+		String path = publishToDownloads(act, apk);
+		if (path != null) {
+			Toast.makeText(act, "Saved visibly to " + path, Toast.LENGTH_LONG).show();
+		} else {
+			Toast.makeText(act, "Use Share to save " + apk.getName() + " to Files", Toast.LENGTH_SHORT).show();
+		}
 	}
 
 	static List<File> listApks(Context ctx) {
