@@ -17,6 +17,7 @@ final class PcCtx {
     public final File resApk;        // aapt2 link output
     public final File unsignedApk;
     public final File signedApk;
+    boolean cachedStepHit;
 
     public PcCtx(PcProject p, PcToolchain t, PcLog log) {
         this.project = p; this.toolchain = t; this.log = log;

@@ -228,38 +228,57 @@ final class GitHubBuild {
 		}
 		cancel = false;
 		changed();
-		new Thread(new Runnable() {
+		ThreadGroup group = new ThreadGroup("pc-local-build") {
+			@Override
+			public void uncaughtException(Thread t, Throwable e) {
+				if (e instanceof OutOfMemoryError) {
+					fail("Out of memory during on-device build. Enable Safe Mode in Settings or use GitHub Actions.", null);
+				} else if (e instanceof StackOverflowError) {
+					fail("Compiler hit deep recursion (StackOverflowError). Try Safe Mode or GitHub Actions.", null);
+				} else {
+					fail("Build crashed: " + (e.getMessage() != null ? e.getMessage() : e.toString()), null);
+				}
+			}
+		};
+		Thread buildThread = new Thread(group, new Runnable() {
 			@Override
 			public void run() {
-				final int[] cur = {-1};
-				PcResult r = PcLocalBuild.run(ctx.getApplicationContext(), dir, new PcPipeline.Events() {
-					@Override
-					public void onStepStart(String name) {
-						cur[0] = begin(name);
-					}
+				try {
+					final int[] cur = {-1};
+					PcResult r = PcLocalBuild.run(ctx.getApplicationContext(), dir, new PcPipeline.Events() {
+						@Override
+						public void onStepStart(String name) {
+							cur[0] = begin(name);
+						}
 
-					@Override
-					public void onStepEnd(boolean ok, String detail) {
-						finish(cur[0], ok, detail);
-					}
+						@Override
+						public void onStepEnd(boolean ok, String detail) {
+							finish(cur[0], ok, detail);
+						}
 
-					@Override
-					public void onNote(String note) {
-						if (cur[0] >= 0) detail(cur[0], note);
-					}
+						@Override
+						public void onNote(String note) {
+							if (cur[0] >= 0) detail(cur[0], note);
+						}
 
-					@Override
-					public boolean isCancelled() {
-						return cancel;
+						@Override
+						public boolean isCancelled() {
+							return cancel;
+						}
+					});
+					synchronized (LOCK) {
+						S.notes = r.notes;
 					}
-				});
-				synchronized (LOCK) {
-					S.notes = r.notes;
+					if (r.success && r.apk != null) succeed(r.apk);
+					else fail(cancel ? "Stopped." : r.message, null);
+				} catch (Throwable t) {
+					fail("Unexpected build error: " + (t.getMessage() != null ? t.getMessage() : t.toString()), null);
 				}
-				if (r.success && r.apk != null) succeed(r.apk);
-				else fail(cancel ? "Stopped." : r.message, null);
 			}
-		}).start();
+		}, "pc-local-build-main", 8L * 1024L * 1024L);
+		buildThread.setUncaughtExceptionHandler((t, e) ->
+				fail("Build error: " + (e.getMessage() != null ? e.getMessage() : e.toString()), null));
+		buildThread.start();
 	}
 
 	static void saveApk(Activity a) {

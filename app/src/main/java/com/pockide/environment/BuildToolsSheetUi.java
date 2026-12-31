@@ -31,8 +31,8 @@ final class BuildToolsSheetUi {
 		void importBundle();
 	}
 
-	private static final int GREEN = 0xFF34C759;
-	private static final int INFO = 0xFF38BDF8;
+	private static final int GREEN = 0xFF2EBD59;
+	private static final int INFO = 0xFF60A5FA;
 	private static final String CAT_ALL = "All";
 
 	private final Activity act;

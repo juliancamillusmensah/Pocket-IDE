@@ -12,37 +12,122 @@ import java.util.ArrayList;
 /** User settings and per-project session (open tabs, recent files), persisted in SharedPreferences. */
 final class VPrefs {
 	static final String[] FONTS = {"Monospace", "Serif mono", "Sans mono", "Mono bold"};
+	static final String[] DENSITIES = {"Compact", "Normal", "Roomy"};
+	static final float[] LINE_SPACINGS = {1.0f, 1.15f, 1.3f, 1.45f};
+	static final String[] JVM_TARGETS = {"auto", "1.8", "11", "17"};
+	static final int[] AUTOSAVE_DELAYS = {1000, 1500, 3000, 5000};
 
 	private final SharedPreferences sp;
 
 	int theme, fontSize = 13, fontFamily, tabSize = 4;
+	int uiDensity = 1; // 0 compact, 1 normal, 2 roomy
+	int lineSpacingIdx = 1; // maps to LINE_SPACINGS
+	int autoSaveDelayMs = 1500;
 	boolean wrap, lineNumbers = true, autoSave = true, autoClose = true, brackets = true, activeLine = true;
-	boolean showKeys = true, restoreSession = true;
+	boolean rainbowBrackets = true, stickyHeader = true, errorMarks = true, codeFolding = true, trimTrailing = false;
+	boolean autoSuggest = true, floatingSuggest = true, autoImport = true, paramHints = true, quickFixBulb = true, liveDiagnostics = true;
+	boolean showKeys = true, restoreSession = true, keepScreenOn = false, showMinimap = true;
+	boolean kotlinSafeMode = true;
+	String kotlinJvmTarget = "auto";
 	/** AI assistant: any OpenAI-compatible endpoint (OpenRouter, Gemini, Groq, DeepSeek...). The key stays in this app's private storage. */
 	String aiBase = "https://openrouter.ai/api/v1", aiKey = "", aiModel = "";
 
 	VPrefs(Context c) {
 		sp = c.getSharedPreferences("pockide_prefs", Context.MODE_PRIVATE);
-		theme = sp.getInt("theme", VTheme.EMBER);
-		if (!sp.getBoolean("emberIntro", false)) {
-			// the new home design is built around the Ember theme: switch to it once, the theme picker still changes it back
-			theme = VTheme.EMBER;
-			sp.edit().putInt("theme", theme).putBoolean("emberIntro", true).apply();
+		loadFromPrefs();
+	}
+
+	private void loadFromPrefs() {
+		theme = sp.getInt("theme", VTheme.POCKET_STUDIO);
+		if (!sp.getBoolean("rebrand228", false)) {
+			// Switch once to the sleek Obsidian Precision palette; users can change anytime in Settings.
+			theme = VTheme.POCKET_STUDIO;
+			sp.edit().putInt("theme", theme).putBoolean("rebrand225", true).putBoolean("rebrand227", true).putBoolean("rebrand228", true).putBoolean("emberIntro", true).apply();
 		}
 		fontSize = sp.getInt("fontSize", 13);
 		fontFamily = sp.getInt("fontFamily", 0);
 		tabSize = sp.getInt("tabSize", 4);
+		uiDensity = Math.max(0, Math.min(2, sp.getInt("uiDensity", 1)));
+		lineSpacingIdx = Math.max(0, Math.min(LINE_SPACINGS.length - 1, sp.getInt("lineSpacingIdx", 1)));
+		autoSaveDelayMs = sp.getInt("autoSaveDelayMs", 1500);
 		wrap = sp.getBoolean("wrap", false);
 		lineNumbers = sp.getBoolean("lineNumbers", true);
 		autoSave = sp.getBoolean("autoSave", true);
 		autoClose = sp.getBoolean("autoClose", true);
 		brackets = sp.getBoolean("brackets", true);
 		activeLine = sp.getBoolean("activeLine", true);
+		rainbowBrackets = sp.getBoolean("rainbowBrackets", true);
+		stickyHeader = sp.getBoolean("stickyHeader", true);
+		errorMarks = sp.getBoolean("errorMarks", true);
+		codeFolding = sp.getBoolean("codeFolding", true);
+		trimTrailing = sp.getBoolean("trimTrailing", false);
+		autoSuggest = sp.getBoolean("autoSuggest", true);
+		floatingSuggest = sp.getBoolean("floatingSuggest", true);
+		autoImport = sp.getBoolean("autoImport", true);
+		paramHints = sp.getBoolean("paramHints", true);
+		quickFixBulb = sp.getBoolean("quickFixBulb", true);
+		liveDiagnostics = sp.getBoolean("liveDiagnostics", true);
 		showKeys = sp.getBoolean("showKeys", true);
 		restoreSession = sp.getBoolean("restoreSession", true);
+		keepScreenOn = sp.getBoolean("keepScreenOn", false);
+		showMinimap = sp.getBoolean("showMinimap", true);
+		kotlinSafeMode = sp.getBoolean("kotlinSafeMode", true);
+		kotlinJvmTarget = sp.getString("kotlinJvmTarget", "auto");
 		aiBase = sp.getString("aiBase", aiBase);
 		aiKey = sp.getString("aiKey", "");
 		aiModel = sp.getString("aiModel", "");
+	}
+
+	float lineSpacingMult() {
+		return LINE_SPACINGS[Math.max(0, Math.min(LINE_SPACINGS.length - 1, lineSpacingIdx))];
+	}
+
+	int densityPadDelta() {
+		return uiDensity == 0 ? -2 : uiDensity == 2 ? 3 : 0;
+	}
+
+	static boolean isKotlinSafeMode(Context ctx) {
+		if (ctx == null) return true;
+		return ctx.getSharedPreferences("pockide_prefs", Context.MODE_PRIVATE).getBoolean("kotlinSafeMode", true);
+	}
+
+	static String getKotlinJvmTarget(Context ctx) {
+		if (ctx == null) return "auto";
+		return ctx.getSharedPreferences("pockide_prefs", Context.MODE_PRIVATE).getString("kotlinJvmTarget", "auto");
+	}
+
+	void resetDefaults() {
+		theme = VTheme.POCKET_STUDIO;
+		fontSize = 13;
+		fontFamily = 0;
+		tabSize = 4;
+		uiDensity = 1;
+		lineSpacingIdx = 1;
+		autoSaveDelayMs = 1500;
+		wrap = false;
+		lineNumbers = true;
+		autoSave = true;
+		autoClose = true;
+		brackets = true;
+		activeLine = true;
+		rainbowBrackets = true;
+		stickyHeader = true;
+		errorMarks = true;
+		codeFolding = true;
+		trimTrailing = false;
+		autoSuggest = true;
+		floatingSuggest = true;
+		autoImport = true;
+		paramHints = true;
+		quickFixBulb = true;
+		liveDiagnostics = true;
+		showKeys = true;
+		restoreSession = true;
+		keepScreenOn = false;
+		showMinimap = true;
+		kotlinSafeMode = true;
+		kotlinJvmTarget = "auto";
+		save();
 	}
 
 	/** Host part of a base URL ("https://api.deepseek.com/v1" -> "api.deepseek.com"); a bare host returns itself. */
@@ -55,7 +140,6 @@ final class VPrefs {
 		return j >= 0 ? b.substring(0, j) : b;
 	}
 
-	/** One key per provider host, so switching providers never sends the wrong key. */
 	// ---------------------------------------------------------------- backup providers and daily request counter
 
 	/** Backup providers, each {base, key, model}. The agent tries them in this order when the main one fails. */
@@ -131,9 +215,19 @@ final class VPrefs {
 
 	void save() {
 		sp.edit().putInt("theme", theme).putInt("fontSize", fontSize).putInt("fontFamily", fontFamily).putInt("tabSize", tabSize)
+				.putInt("uiDensity", uiDensity).putInt("lineSpacingIdx", lineSpacingIdx).putInt("autoSaveDelayMs", autoSaveDelayMs)
 				.putBoolean("wrap", wrap).putBoolean("lineNumbers", lineNumbers).putBoolean("autoSave", autoSave)
 				.putBoolean("autoClose", autoClose).putBoolean("brackets", brackets).putBoolean("activeLine", activeLine)
+				.putBoolean("rainbowBrackets", rainbowBrackets).putBoolean("stickyHeader", stickyHeader)
+				.putBoolean("errorMarks", errorMarks).putBoolean("codeFolding", codeFolding).putBoolean("trimTrailing", trimTrailing)
+				.putBoolean("autoSuggest", autoSuggest).putBoolean("floatingSuggest", floatingSuggest)
+				.putBoolean("autoImport", autoImport).putBoolean("paramHints", paramHints)
+				.putBoolean("quickFixBulb", quickFixBulb).putBoolean("liveDiagnostics", liveDiagnostics)
 				.putBoolean("showKeys", showKeys).putBoolean("restoreSession", restoreSession)
+				.putBoolean("keepScreenOn", keepScreenOn)
+				.putBoolean("showMinimap", showMinimap)
+				.putBoolean("kotlinSafeMode", kotlinSafeMode)
+				.putString("kotlinJvmTarget", kotlinJvmTarget == null ? "auto" : kotlinJvmTarget)
 				.putString("aiBase", aiBase).putString("aiKey", aiKey).putString("aiModel", aiModel).apply();
 	}
 

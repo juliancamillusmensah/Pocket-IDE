@@ -9,6 +9,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -75,7 +76,7 @@ final class XmlDesigner extends ContextWrapper {
     }
 
     private static final int LIQUID_GLASS_DARK_INDEX = Math.max(0, VTheme.ALL.length - 2);
-    private static final int GREEN = 0xFF10B981;
+    private static final int GREEN = 0xFF2EBD59;
 
     final Activity act;
     final VTheme th;
@@ -171,8 +172,12 @@ final class XmlDesigner extends ContextWrapper {
         }
 
         boolean group() {
-            if (tag.endsWith("TextInputLayout")) return false;
-            return tag.endsWith("Layout") || tag.endsWith("ScrollView") || tag.endsWith("CardView") || !kids.isEmpty();
+            String s = XmlCodeGen.simpleType(tag);
+            if (s.equals("TextInputLayout")) return false;
+            return s.endsWith("Layout") || s.endsWith("ScrollView") || s.endsWith("CardView")
+                || s.equals("RadioGroup") || s.equals("ChipGroup")
+                || s.equals("TableRow") || s.equals("ViewGroup")
+                || s.equals("TabLayout") || !kids.isEmpty();
         }
 
         boolean full() {
@@ -212,7 +217,7 @@ final class XmlDesigner extends ContextWrapper {
     };
 
     Node root, selected, dragged;
-    LinearLayout canvas, cards, drawer, quick, modes;
+    LinearLayout canvas, cards, drawer, quick, modes, catRow;
     FrameLayout stage, phone;
     ScrollView scroller, side;
     LinearLayout codeBox, suggest;
@@ -228,7 +233,7 @@ final class XmlDesigner extends ContextWrapper {
     final ArrayList<String> undo = new ArrayList<String>(), redo = new ArrayList<String>();
     final HashMap<Node, View> views = new HashMap<Node, View>();
     boolean live;
-    String mode = "Design", query = "";
+    String mode = "Design", query = "", paletteCat = "All";
     float zoom = 1f;
     int hx, hy, ml, mt, rl, rt;
     View guideY;
@@ -363,6 +368,32 @@ final class XmlDesigner extends ContextWrapper {
         scroller = new ScrollView(this);
         scroller.setFillViewport(true);
         canvas = box(1);
+        View.OnDragListener canvasFallbackDrag = new View.OnDragListener() {
+            public boolean onDrag(View v, DragEvent e) {
+                if (dragged == null || root == null) return true;
+                int actEv = e.getAction();
+                if (actEv == DragEvent.ACTION_DRAG_LOCATION) {
+                    View rootView = views.get(root);
+                    if (rootView != null) aim(root, rootView, Math.max(0, Math.min(rootView.getWidth() - 1f, e.getX())), Math.max(0, Math.min(rootView.getHeight() - 1f, e.getY())));
+                } else if (actEv == DragEvent.ACTION_DROP) {
+                    if (dropTo == null) {
+                        View rootView = views.get(root);
+                        if (rootView != null) aim(root, rootView, e.getX(), e.getY());
+                        if (dropTo == null && root.group() && !(root.full() && dragged.parent != root)) {
+                            dropTo = root;
+                            dropAt = root.kids.size();
+                        }
+                    }
+                    removeGhost();
+                    if (dropTo != null) moveAll(dropTo, dropAt);
+                    dragged = null;
+                    hideHint();
+                }
+                return true;
+            }
+        };
+        canvas.setOnDragListener(canvasFallbackDrag);
+        scroller.setOnDragListener(canvasFallbackDrag);
         scroller.addView(canvas);
         inner.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
         phone.addView(inner);
@@ -472,12 +503,15 @@ final class XmlDesigner extends ContextWrapper {
             }
             public void afterTextChanged(Editable e) {}
         });
+        catRow = row();
+        catRow.setPadding(dp(6), dp(2), dp(6), dp(4));
+        library.addView(scrollX(catRow));
         ScrollView ls = new ScrollView(this);
         cards = box(1);
         cards.setPadding(dp(8), 0, dp(8), dp(12));
         ls.addView(cards);
         library.addView(ls, new LinearLayout.LayoutParams(-1, 0, 1));
-        body.addView(library, 0, new LinearLayout.LayoutParams(dp(136), -1));
+        body.addView(library, 0, new LinearLayout.LayoutParams(dp(152), -1));
 
         bottom = row();
         bottom.setBackgroundColor(glassBg());
@@ -606,16 +640,23 @@ final class XmlDesigner extends ContextWrapper {
 
     Node create(String label) {
         Node n = new Node(label.split(" ")[0]);
+        String simple = XmlCodeGen.simpleType(n.tag);
         boolean group = n.group();
-        n.a.put("android:layout_width", group || n.tag.equals("SeekBar")
-            || n.tag.endsWith("RecyclerView") || n.tag.endsWith("MaterialToolbar")
-            || n.tag.endsWith("BottomNavigationView") || n.tag.endsWith("TextInputLayout")
+        n.a.put("android:layout_width", group || simple.equals("SeekBar")
+            || simple.equals("Slider") || simple.equals("SearchView")
+            || simple.equals("TabLayout") || simple.equals("LinearProgressIndicator")
+            || simple.equals("RecyclerView") || simple.equals("MaterialToolbar")
+            || simple.equals("BottomNavigationView") || simple.equals("TextInputLayout")
+            || simple.equals("WebView") || simple.equals("CalendarView")
             ? "match_parent" : "wrap_content");
-        n.a.put("android:layout_height", n.tag.endsWith("RecyclerView") ? "200dp" : "wrap_content");
-        if (n.tag.equals("LinearLayout")) n.a.put("android:orientation", label.endsWith("(H)") ? "horizontal" : "vertical");
-        if (n.tag.matches("TextView|Button|CheckBox|RadioButton|Switch")) n.a.put("android:text", n.tag);
-        if (n.tag.equals("EditText")) n.a.put("android:hint", "Type here");
-        if (n.tag.equals("View")) {
+        n.a.put("android:layout_height", simple.equals("RecyclerView") ? "200dp"
+            : (simple.equals("WebView") || simple.equals("CalendarView") ? "240dp" : "wrap_content"));
+        if (simple.equals("LinearLayout")) n.a.put("android:orientation", label.endsWith("(H)") ? "horizontal" : "vertical");
+        if (simple.equals("RadioGroup")) n.a.put("android:orientation", "vertical");
+        if (simple.equals("GridLayout")) n.a.put("android:columnCount", "2");
+        if (simple.matches("TextView|Button|CheckBox|RadioButton|Switch|ToggleButton")) n.a.put("android:text", simple);
+        if (simple.equals("EditText")) n.a.put("android:hint", "Type here");
+        if (simple.equals("View")) {
             n.a.put("android:layout_width", "48dp");
             n.a.put("android:layout_height", "48dp");
             n.a.put("android:background", "#CCCCCC");
@@ -624,42 +665,95 @@ final class XmlDesigner extends ContextWrapper {
     }
 
     static final String[][] ITEMS = {
-        {"Layouts", "Linear(H)", "LinearLayout (H)", "row linear", "Row"},
-        {"Layouts", "Linear(V)", "LinearLayout (V)", "column linear", "Column"},
-        {"Layouts", "Scroll(H)", "HorizontalScrollView", "sideways scroll", "Width"},
-        {"Layouts", "FrameLayout", "FrameLayout", "Overlap views stack", "Frame"},
-        {"Layouts", "Scroll(V)", "ScrollView", "Scrolls one child", "Scroll"},
+        {"Layouts", "Linear(H)", "LinearLayout (H)", "row horizontal linear", "Row"},
+        {"Layouts", "Linear(V)", "LinearLayout (V)", "column vertical linear", "Column"},
+        {"Layouts", "ConstraintLayout", "androidx.constraintlayout.widget.ConstraintLayout", "constraint flexible container", "Frame"},
+        {"Layouts", "RelativeLayout", "RelativeLayout", "relative anchor align", "Frame"},
+        {"Layouts", "FrameLayout", "FrameLayout", "overlap stack box", "Frame"},
+        {"Layouts", "GridLayout", "GridLayout", "grid columns rows", "Column"},
+        {"Layouts", "TableLayout", "TableLayout", "table rows columns", "Column"},
+        {"Layouts", "TableRow", "TableRow", "table row horizontal", "Row"},
+        {"Layouts", "RadioGroup", "RadioGroup", "radio group single select", "Check"},
+        {"Layouts", "ChipGroup", "com.google.android.material.chip.ChipGroup", "chip group tags filter", "Chip"},
+        {"Layouts", "Scroll(V)", "ScrollView", "vertical scroll container", "Scroll"},
+        {"Layouts", "Scroll(H)", "HorizontalScrollView", "sideways horizontal scroll", "Width"},
+        {"Layouts", "NestedScroll", "androidx.core.widget.NestedScrollView", "nested scroll view", "Scroll"},
+        {"Layouts", "SwipeRefresh", "androidx.swiperefreshlayout.widget.SwipeRefreshLayout", "pull refresh swipe", "Scroll"},
         {"Layouts", "RecyclerView", "androidx.recyclerview.widget.RecyclerView", "list recycler items", "Recycler"},
 
         {"Material 3", "MaterialButton", "com.google.android.material.button.MaterialButton", "m3 button tap pill", "Button"},
         {"Material 3", "FAB", "com.google.android.material.floatingactionbutton.FloatingActionButton", "floating action button", "New"},
+        {"Material 3", "ExtendedFAB", "com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton", "extended fab button action", "Button"},
         {"Material 3", "MaterialCard", "com.google.android.material.card.MaterialCardView", "m3 card container", "Card"},
         {"Material 3", "TextInput", "com.google.android.material.textfield.TextInputLayout", "m3 outlined input field", "Input"},
         {"Material 3", "Toolbar", "com.google.android.material.appbar.MaterialToolbar", "m3 app bar toolbar", "Toolbar"},
         {"Material 3", "BottomNav", "com.google.android.material.bottomnavigation.BottomNavigationView", "m3 bottom navigation bar", "BottomNav"},
+        {"Material 3", "TabLayout", "com.google.android.material.tabs.TabLayout", "m3 tabs navigation bar", "Toolbar"},
         {"Material 3", "Chip", "com.google.android.material.chip.Chip", "m3 filter chip pill", "Chip"},
         {"Material 3", "MaterialSwitch", "com.google.android.material.materialswitch.MaterialSwitch", "m3 toggle switch", "Switch"},
+        {"Material 3", "Slider", "com.google.android.material.slider.Slider", "m3 range slider seek", "Seek"},
+        {"Material 3", "LinearProgress", "com.google.android.material.progressindicator.LinearProgressIndicator", "m3 progress bar horizontal", "Seek"},
+        {"Material 3", "CircularProgress", "com.google.android.material.progressindicator.CircularProgressIndicator", "m3 spinner loader progress", "Loader"},
 
-        {"Widgets", "TextView", "TextView", "Label text", "Text"},
-        {"Widgets", "Button", "Button", "Tap action", "Button"},
-        {"Widgets", "EditText", "EditText", "Text input", "Input"},
-        {"Widgets", "ImageView", "ImageView", "Picture media", "Image"},
-        {"Widgets", "CheckBox", "CheckBox", "Toggle check", "Check"},
-        {"Widgets", "RadioButton", "RadioButton", "Single choice", "Check"},
-        {"Widgets", "Switch", "Switch", "On off switch", "Switch"},
-        {"Widgets", "SeekBar", "SeekBar", "Slider seek", "Seek"},
-        {"Widgets", "ProgressBar", "ProgressBar", "Loading spinner", "Loader"},
+        {"Widgets", "TextView", "TextView", "label text heading", "Text"},
+        {"Widgets", "Button", "Button", "tap action button", "Button"},
+        {"Widgets", "EditText", "EditText", "text input single line", "Input"},
+        {"Widgets", "MultiLineText", "Preset:MultiLine", "notes textarea multiline edittext", "Input"},
+        {"Widgets", "SearchView", "androidx.appcompat.widget.SearchView", "search query bar", "Input"},
+        {"Widgets", "CheckBox", "CheckBox", "toggle check box", "Check"},
+        {"Widgets", "RadioButton", "RadioButton", "single choice radio", "Check"},
+        {"Widgets", "Switch", "Switch", "on off toggle switch", "Switch"},
+        {"Widgets", "ToggleButton", "ToggleButton", "toggle pill button", "Switch"},
+        {"Widgets", "Spinner", "Spinner", "dropdown select menu", "Text"},
+        {"Widgets", "RatingBar", "RatingBar", "stars rating review", "Check"},
+        {"Widgets", "SeekBar", "SeekBar", "slider seek bar", "Seek"},
+        {"Widgets", "ProgressBar", "ProgressBar", "loading spinner", "Loader"},
 
-        {"Other", "Space", "Space", "Empty gap spacer", "Margin"},
-        {"Other", "Divider", "Divider", "Thin line separator", "Width"},
-        {"Other", "View", "View", "Plain block", "New"}
+        {"Media", "ImageView", "ImageView", "picture photo avatar image", "Image"},
+        {"Media", "ImageButton", "ImageButton", "icon button image tap", "Image"},
+        {"Media", "WebView", "WebView", "browser html webview", "Frame"},
+        {"Media", "CalendarView", "CalendarView", "calendar date grid", "Card"},
+        {"Media", "DatePicker", "DatePicker", "date picker calendar", "Card"},
+        {"Media", "TimePicker", "TimePicker", "time clock picker", "Loader"},
+
+        {"Blocks", "HeaderRow", "Preset:HeaderRow", "title button header row preset", "Row"},
+        {"Blocks", "LoginBox", "Preset:LoginBox", "login form email password card preset", "Card"},
+        {"Blocks", "ProfileCard", "Preset:ProfileCard", "avatar name bio card preset", "Card"},
+        {"Blocks", "ActionBar", "Preset:ActionBar", "cancel confirm buttons row preset", "Row"},
+
+        {"Other", "Space", "Space", "empty gap spacer", "Margin"},
+        {"Other", "Divider", "Divider", "thin line separator", "Width"},
+        {"Other", "View", "View", "plain block shape", "New"}
     };
+
+    static final String[] CAT_FILTERS = {"All", "Layouts", "Material 3", "Widgets", "Media", "Blocks"};
 
     final HashSet<String> closed = new HashSet<String>();
     LinearLayout library;
     boolean props;
 
     void palette() {
+        if (catRow != null) {
+            catRow.removeAllViews();
+            for (final String cat : CAT_FILTERS) {
+                boolean on = cat.equals(paletteCat);
+                String shortLbl = cat.equals("Material 3") ? "M3" : cat;
+                TextView pill = label(shortLbl, 11, on ? th.onAccent : th.muted);
+                pill.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+                pill.setPadding(dp(8), dp(5), dp(8), dp(5));
+                pill.setBackground(on ? accentGradient(8) : round(surfaceFill(), 8, th.border));
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+                cp.rightMargin = dp(4);
+                catRow.addView(pill, cp);
+                pill.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        paletteCat = cat;
+                        palette();
+                    }
+                });
+            }
+        }
+
         cards.removeAllViews();
         String section = "";
         TextView make = label("+ Templates", 12, th.accent);
@@ -688,11 +782,12 @@ final class XmlDesigner extends ContextWrapper {
         });
 
         for (final String[] c : ITEMS) {
-            if (query.length() > 0 && !(c[1] + " " + c[2] + " " + c[3]).toLowerCase(Locale.US).contains(query)) continue;
+            if (!"All".equals(paletteCat) && !c[0].equals(paletteCat)) continue;
+            if (query.length() > 0 && !(c[0] + " " + c[1] + " " + c[2] + " " + c[3]).toLowerCase(Locale.US).contains(query)) continue;
             if (!c[0].equals(section)) {
                 section = c[0];
                 final String name = section;
-                TextView h = label((closed.contains(name) ? "\u25B8 " : "\u25BE ") + name, 11, th.accent);
+                TextView h = label((closed.contains(name) && "All".equals(paletteCat) ? "\u25B8 " : "\u25BE ") + name, 11, th.accent);
                 h.setTypeface(null, Typeface.BOLD);
                 h.setPadding(dp(6), dp(12), 0, dp(6));
                 cards.addView(h);
@@ -703,17 +798,27 @@ final class XmlDesigner extends ContextWrapper {
                     }
                 });
             }
-            if (query.length() == 0 && closed.contains(section)) continue;
+            if (query.length() == 0 && "All".equals(paletteCat) && closed.contains(section)) continue;
+            final LinearLayout itemRow = box(0);
+            itemRow.setGravity(Gravity.CENTER_VERTICAL);
+            itemRow.setBackground(round(surfaceFill(), 9, th.border));
+            itemRow.setPadding(dp(8), dp(8), dp(6), dp(8));
+
             TextView t = label(c[1], 12, th.fg);
             t.setSingleLine();
             t.setEllipsize(TextUtils.TruncateAt.END);
             t.setGravity(Gravity.CENTER_VERTICAL);
-            t.setBackground(round(surfaceFill(), 9, th.border));
             icon(t, c[4], th.muted, 0);
-            t.setCompoundDrawablePadding(dp(7));
-            t.setPadding(dp(8), dp(10), dp(6), dp(10));
-            add(cards, t, -2, 3);
-            t.setOnClickListener(new View.OnClickListener() {
+            t.setCompoundDrawablePadding(dp(6));
+            itemRow.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            TextView grip = label("\u22EE\u22EE", 11, th.muted);
+            grip.setPadding(dp(4), dp(2), dp(2), dp(2));
+            grip.setContentDescription("Drag " + c[1]);
+            itemRow.addView(grip);
+
+            add(cards, itemRow, -2, 3);
+            itemRow.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     if (!ready()) return;
                     Node to = selected == null ? root : selected;
@@ -721,12 +826,33 @@ final class XmlDesigner extends ContextWrapper {
                     insert(make(c[2]), to, to.kids.size());
                 }
             });
-            t.setOnLongClickListener(new View.OnLongClickListener() {
+            itemRow.setOnLongClickListener(new View.OnLongClickListener() {
                 public boolean onLongClick(View v) {
                     if (!ready()) return true;
                     dragged = make(c[2]);
-                    drag(v);
+                    drag(itemRow);
                     return true;
+                }
+            });
+            grip.setOnTouchListener(new View.OnTouchListener() {
+                float sx, sy;
+                boolean started;
+                public boolean onTouch(View v, MotionEvent e) {
+                    if (!ready()) return false;
+                    if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                        sx = e.getRawX();
+                        sy = e.getRawY();
+                        started = false;
+                        return true;
+                    } else if (e.getAction() == MotionEvent.ACTION_MOVE && !started) {
+                        if (Math.hypot(e.getRawX() - sx, e.getRawY() - sy) > dp(6)) {
+                            started = true;
+                            dragged = make(c[2]);
+                            drag(itemRow);
+                        }
+                        return true;
+                    }
+                    return false;
                 }
             });
         }
@@ -995,7 +1121,200 @@ final class XmlDesigner extends ContextWrapper {
             n.a.put("tools:listitem", "@android:layout/simple_list_item_2");
             return n;
         }
+        if (kind.equals("com.google.android.material.chip.ChipGroup")) {
+            Node n = create(kind);
+            n.a.put("android:layout_width", "match_parent");
+            n.a.put("android:layout_height", "wrap_content");
+            n.a.put("app:singleSelection", "true");
+            String[] labels = {"All", "Featured", "Recent"};
+            for (String lbl : labels) {
+                Node ch = make("com.google.android.material.chip.Chip");
+                ch.a.put("android:text", lbl);
+                ch.parent = n;
+                n.kids.add(ch);
+            }
+            return n;
+        }
+        if (kind.equals("RadioGroup")) {
+            Node n = create(kind);
+            for (int i = 1; i <= 2; i++) {
+                Node rb = make("RadioButton");
+                rb.a.put("android:text", "Option " + i);
+                rb.parent = n;
+                n.kids.add(rb);
+            }
+            return n;
+        }
+        if (kind.equals("TableRow")) {
+            Node n = create(kind);
+            n.a.put("android:layout_width", "match_parent");
+            n.a.put("android:layout_height", "wrap_content");
+            return n;
+        }
+        if (kind.equals("com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton")) {
+            Node n = create(kind);
+            n.a.put("android:text", "New Item");
+            return n;
+        }
+        if (kind.equals("com.google.android.material.tabs.TabLayout")) {
+            Node n = create(kind);
+            n.a.put("android:layout_width", "match_parent");
+            n.a.put("android:layout_height", "wrap_content");
+            return n;
+        }
+        if (kind.equals("androidx.appcompat.widget.SearchView")) {
+            Node n = create(kind);
+            n.a.put("android:layout_width", "match_parent");
+            n.a.put("android:layout_height", "wrap_content");
+            n.a.put("app:queryHint", "Search...");
+            return n;
+        }
+        if (kind.equals("com.google.android.material.slider.Slider")) {
+            Node n = create(kind);
+            n.a.put("android:layout_width", "match_parent");
+            n.a.put("android:layout_height", "wrap_content");
+            n.a.put("android:valueFrom", "0");
+            n.a.put("android:valueTo", "100");
+            return n;
+        }
+        if (kind.equals("com.google.android.material.progressindicator.LinearProgressIndicator")) {
+            Node n = create(kind);
+            n.a.put("android:layout_width", "match_parent");
+            n.a.put("android:layout_height", "wrap_content");
+            n.a.put("android:progress", "65");
+            return n;
+        }
+        if (kind.equals("com.google.android.material.progressindicator.CircularProgressIndicator")) {
+            Node n = create(kind);
+            n.a.put("android:indeterminate", "true");
+            return n;
+        }
+        if (kind.equals("ImageButton")) {
+            Node n = create(kind);
+            n.a.put("android:src", "@android:drawable/ic_menu_send");
+            n.a.put("android:contentDescription", "Icon Button");
+            return n;
+        }
+        if (kind.equals("ToggleButton")) {
+            Node n = create(kind);
+            n.a.put("android:textOn", "ON");
+            n.a.put("android:textOff", "OFF");
+            return n;
+        }
+        if (kind.equals("RatingBar")) {
+            Node n = create(kind);
+            n.a.put("android:numStars", "5");
+            n.a.put("android:rating", "4");
+            return n;
+        }
+        if (kind.equals("Preset:MultiLine")) {
+            Node n = create("EditText");
+            n.a.put("android:layout_width", "match_parent");
+            n.a.put("android:layout_height", "wrap_content");
+            n.a.put("android:hint", "Write detailed notes...");
+            n.a.put("android:minLines", "4");
+            n.a.put("android:gravity", "top|start");
+            n.a.put("android:inputType", "textMultiLine");
+            return n;
+        }
+        if (kind.equals("Preset:HeaderRow")) {
+            Node row = create("LinearLayout (H)");
+            row.a.put("android:padding", "12dp");
+            row.a.put("android:gravity", "center_vertical");
+            Node ttl = create("TextView");
+            ttl.a.put("android:text", "Section Title");
+            ttl.a.put("android:textSize", "18sp");
+            ttl.a.put("android:textStyle", "bold");
+            ttl.a.put("android:layout_width", "0dp");
+            ttl.a.put("android:layout_weight", "1");
+            Node btn = make("com.google.android.material.button.MaterialButton");
+            btn.a.put("android:text", "See All");
+            attach(row, ttl);
+            attach(row, btn);
+            return row;
+        }
+        if (kind.equals("Preset:LoginBox")) {
+            Node card = create("com.google.android.material.card.MaterialCardView");
+            card.a.put("android:layout_width", "match_parent");
+            card.a.put("android:layout_height", "wrap_content");
+            card.a.put("android:layout_margin", "12dp");
+            card.a.put("app:cardCornerRadius", "16dp");
+            card.a.put("app:contentPadding", "16dp");
+            Node col = create("LinearLayout (V)");
+            Node ttl = create("TextView");
+            ttl.a.put("android:text", "Sign In");
+            ttl.a.put("android:textSize", "20sp");
+            ttl.a.put("android:textStyle", "bold");
+            ttl.a.put("android:layout_marginBottom", "12dp");
+            Node email = make("com.google.android.material.textfield.TextInputLayout");
+            email.a.put("android:hint", "Email");
+            email.a.put("android:layout_marginBottom", "8dp");
+            Node pass = make("com.google.android.material.textfield.TextInputLayout");
+            pass.a.put("android:hint", "Password");
+            pass.a.put("android:layout_marginBottom", "14dp");
+            Node submit = make("com.google.android.material.button.MaterialButton");
+            submit.a.put("android:layout_width", "match_parent");
+            submit.a.put("android:text", "Continue");
+            attach(col, ttl);
+            attach(col, email);
+            attach(col, pass);
+            attach(col, submit);
+            attach(card, col);
+            return card;
+        }
+        if (kind.equals("Preset:ProfileCard")) {
+            Node card = create("com.google.android.material.card.MaterialCardView");
+            card.a.put("android:layout_width", "match_parent");
+            card.a.put("android:layout_height", "wrap_content");
+            card.a.put("android:layout_margin", "8dp");
+            card.a.put("app:cardCornerRadius", "16dp");
+            card.a.put("app:contentPadding", "14dp");
+            Node row = create("LinearLayout (H)");
+            row.a.put("android:gravity", "center_vertical");
+            Node avatar = create("ImageView");
+            avatar.a.put("android:layout_width", "52dp");
+            avatar.a.put("android:layout_height", "52dp");
+            avatar.a.put("android:layout_marginRight", "12dp");
+            avatar.a.put("android:contentDescription", "Avatar");
+            Node meta = create("LinearLayout (V)");
+            meta.a.put("android:layout_width", "0dp");
+            meta.a.put("android:layout_weight", "1");
+            Node name = create("TextView");
+            name.a.put("android:text", "Alex Rivera");
+            name.a.put("android:textSize", "16sp");
+            name.a.put("android:textStyle", "bold");
+            Node bio = create("TextView");
+            bio.a.put("android:text", "Mobile Developer");
+            bio.a.put("android:textSize", "13sp");
+            attach(meta, name);
+            attach(meta, bio);
+            attach(row, avatar);
+            attach(row, meta);
+            attach(card, row);
+            return card;
+        }
+        if (kind.equals("Preset:ActionBar")) {
+            Node row = create("LinearLayout (H)");
+            row.a.put("android:padding", "8dp");
+            Node cancel = create("Button");
+            cancel.a.put("android:text", "Cancel");
+            cancel.a.put("android:layout_width", "0dp");
+            cancel.a.put("android:layout_weight", "1");
+            cancel.a.put("android:layout_marginRight", "8dp");
+            Node ok = make("com.google.android.material.button.MaterialButton");
+            ok.a.put("android:text", "Confirm");
+            ok.a.put("android:layout_width", "0dp");
+            ok.a.put("android:layout_weight", "1");
+            attach(row, cancel);
+            attach(row, ok);
+            return row;
+        }
         return create(kind);
+    }
+
+    static void attach(Node parent, Node child) {
+        child.parent = parent;
+        parent.kids.add(child);
     }
 
     boolean ready() {
@@ -1329,12 +1648,28 @@ final class XmlDesigner extends ContextWrapper {
         v.setForeground(live ? null : on ? new Frame(getResources().getDisplayMetrics().density, th.accent) : null);
     }
 
+    void applyContainerCue(View v, Node n) {
+        if (live || Build.VERSION.SDK_INT < 23) return;
+        if (n.group() && n.kids.isEmpty()) {
+            v.setForeground(new EmptyHint(getResources().getDisplayMetrics().density, th.accent, XmlCodeGen.simpleType(n.tag)));
+        }
+    }
+
     View build(final Node n) {
         final View v;
         String simple = XmlCodeGen.simpleType(n.tag);
-        if (simple.equals("LinearLayout")) v = box(n.get("orientation", "horizontal").equals("vertical") ? 1 : 0);
-        else if (simple.equals("FrameLayout")) v = new FrameLayout(this);
-        else if (simple.equals("ScrollView") || simple.equals("NestedScrollView")) v = new ScrollView(this);
+        if (simple.equals("LinearLayout") || simple.equals("RadioGroup") || simple.equals("TableRow")) {
+            boolean vert = simple.equals("RadioGroup") ? !n.get("orientation", "vertical").equals("horizontal") : n.get("orientation", "horizontal").equals("vertical");
+            v = box(vert ? 1 : 0);
+        } else if (simple.equals("TableLayout")) {
+            v = box(1);
+        } else if (simple.equals("ChipGroup")) {
+            v = box(0);
+        } else if (simple.equals("FrameLayout") || simple.equals("ConstraintLayout") || simple.equals("RelativeLayout")
+            || simple.equals("GridLayout") || simple.equals("CoordinatorLayout") || simple.equals("SwipeRefreshLayout")
+            || simple.equals("DrawerLayout")) {
+            v = new FrameLayout(this);
+        } else if (simple.equals("ScrollView") || simple.equals("NestedScrollView")) v = new ScrollView(this);
         else if (simple.equals("HorizontalScrollView")) v = new HorizontalScrollView(this);
         else if (simple.equals("MaterialCardView") || simple.equals("CardView")) {
             FrameLayout card = new FrameLayout(this);
@@ -1429,6 +1764,46 @@ final class XmlDesigner extends ContextWrapper {
                 rv.addView(card, cp);
             }
             v = rv;
+        } else if (simple.equals("TabLayout")) {
+            LinearLayout tabs = box(0);
+            tabs.setGravity(Gravity.CENTER_VERTICAL);
+            tabs.setMinimumHeight(dp(48));
+            tabs.setBackground(round(dark ? 0xFF182032 : 0xFFF8FAFC, 0, dark ? 0x26FFFFFF : 0x1A000000));
+            String[] names = {"Tab 1", "Tab 2", "Tab 3"};
+            for (int i = 0; i < names.length; i++) {
+                LinearLayout cell = box(1);
+                cell.setGravity(Gravity.CENTER);
+                TextView item = label(names[i], 12, i == 0 ? th.accent : (dark ? 0xFF94A3B8 : 0xFF64748B));
+                item.setGravity(Gravity.CENTER);
+                item.setPadding(dp(6), dp(10), dp(6), dp(8));
+                if (i == 0) item.setTypeface(null, Typeface.BOLD);
+                cell.addView(item, new LinearLayout.LayoutParams(-1, -2));
+                View ind = new View(this);
+                ind.setBackgroundColor(i == 0 ? th.accent : Color.TRANSPARENT);
+                cell.addView(ind, new LinearLayout.LayoutParams(-1, dp(3)));
+                tabs.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
+            }
+            v = tabs;
+        } else if (simple.equals("SearchView")) {
+            TextView sv = label("\uD83D\uDD0D  " + n.attr("app:queryHint", n.get("queryHint", "Search...")), 13, dark ? 0xFF94A3B8 : 0xFF64748B);
+            sv.setGravity(Gravity.CENTER_VERTICAL);
+            sv.setPadding(dp(14), dp(10), dp(14), dp(10));
+            sv.setMinimumHeight(dp(44));
+            sv.setBackground(round(dark ? 0x22FFFFFF : 0xFFF1F5F9, 22, dark ? 0x33FFFFFF : 0x22000000));
+            v = sv;
+        } else if (simple.equals("ExtendedFloatingActionButton")) {
+            TextView efab = new TextView(this);
+            efab.setGravity(Gravity.CENTER);
+            efab.setTypeface(null, Typeface.BOLD);
+            efab.setTextSize(14);
+            efab.setPadding(dp(18), dp(12), dp(18), dp(12));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(parseColorOr(n.attr("app:backgroundTint", n.get("backgroundTint", "")), th.accent));
+            bg.setCornerRadius(dp(16));
+            efab.setBackground(bg);
+            efab.setTextColor(th.onAccent);
+            efab.setElevation(dp(5));
+            v = efab;
         } else if (simple.equals("FloatingActionButton")) {
             TextView fab = label("+", 22, th.onAccent);
             fab.setGravity(Gravity.CENTER);
@@ -1467,6 +1842,40 @@ final class XmlDesigner extends ContextWrapper {
             v = ch;
         } else if (simple.equals("MaterialSwitch") || simple.equals("SwitchMaterial") || simple.equals("SwitchCompat")) {
             v = new Switch(this);
+        } else if (simple.equals("ToggleButton")) {
+            TextView tb = new TextView(this);
+            tb.setGravity(Gravity.CENTER);
+            tb.setTypeface(null, Typeface.BOLD);
+            tb.setTextSize(13);
+            tb.setPadding(dp(14), dp(8), dp(14), dp(8));
+            tb.setBackground(round(accentSoft(), 10, th.accent));
+            v = tb;
+        } else if (simple.equals("Spinner")) {
+            TextView sp = label("Select item  \u25BE", 13, dark ? 0xFFEAF0FF : 0xFF334155);
+            sp.setGravity(Gravity.CENTER_VERTICAL);
+            sp.setPadding(dp(12), dp(10), dp(12), dp(10));
+            sp.setMinimumHeight(dp(44));
+            sp.setBackground(round(dark ? 0x20FFFFFF : 0xFFF8FAFC, 8, dark ? 0x33FFFFFF : 0x33000000));
+            v = sp;
+        } else if (simple.equals("RatingBar")) {
+            TextView rb = label("\u2605 \u2605 \u2605 \u2605 \u2606", 20, 0xFFF59E0B);
+            rb.setPadding(dp(6), dp(4), dp(6), dp(4));
+            v = rb;
+        } else if (simple.equals("Slider")) {
+            v = new SeekBar(this);
+        } else if (simple.equals("LinearProgressIndicator")) {
+            ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            pb.setProgress(65);
+            v = pb;
+        } else if (simple.equals("CircularProgressIndicator")) {
+            v = new ProgressBar(this);
+        } else if (simple.equals("CalendarView") || simple.equals("DatePicker") || simple.equals("TimePicker") || simple.equals("WebView")) {
+            TextView ph = label(simple.equals("TimePicker") ? "\u23F0  12 : 30 PM" : (simple.equals("WebView") ? "\uD83C\uDF10  WebView" : "\uD83D\uDCC5  " + simple), 13, dark ? 0xFF94A3B8 : 0xFF475569);
+            ph.setTypeface(null, Typeface.BOLD);
+            ph.setGravity(Gravity.CENTER);
+            ph.setMinimumHeight(dp(simple.equals("TimePicker") ? 96 : 160));
+            ph.setBackground(round(dark ? 0x16FFFFFF : 0x0A000000, 10, dark ? 0x33FFFFFF : 0x26000000));
+            v = ph;
         } else if (simple.equals("TextInputEditText")) {
             v = new EditText(this);
         } else if (n.group()) {
@@ -1476,7 +1885,13 @@ final class XmlDesigner extends ContextWrapper {
             b.setAllCaps(false);
             v = b;
         } else if (simple.equals("EditText")) v = new EditText(this);
-        else if (simple.equals("ImageView")) {
+        else if (simple.equals("ImageButton")) {
+            ImageView ib = new ImageView(this);
+            ib.setImageResource(android.R.drawable.ic_menu_send);
+            ib.setPadding(dp(10), dp(10), dp(10), dp(10));
+            ib.setBackground(round(accentSoft(), 12, alpha(th.accent, 0x55)));
+            v = ib;
+        } else if (simple.equals("ImageView")) {
             ImageView iv = new ImageView(this);
             iv.setImageResource(android.R.drawable.ic_menu_gallery);
             v = iv;
@@ -1490,19 +1905,21 @@ final class XmlDesigner extends ContextWrapper {
         else v = new TextView(this);
 
         views.put(n, v);
-        if (v instanceof TextView && !simple.equals("FloatingActionButton")) {
+        if (v instanceof TextView && !simple.equals("FloatingActionButton") && !simple.equals("SearchView")
+                && !simple.equals("Spinner") && !simple.equals("RatingBar") && !simple.equals("CalendarView")
+                && !simple.equals("DatePicker") && !simple.equals("TimePicker") && !simple.equals("WebView")) {
             TextView t = (TextView) v;
-            boolean hasPreset = simple.equals("MaterialButton") || simple.equals("Chip");
-            String fallback = simple.matches("TextView|Button|EditText|CheckBox|RadioButton|Switch|MaterialButton|Chip|MaterialSwitch|TextInputEditText")
-                ? (simple.equals("TextInputEditText") ? "" : simple) : n.tag;
+            boolean hasPreset = simple.equals("MaterialButton") || simple.equals("Chip") || simple.equals("ExtendedFloatingActionButton") || simple.equals("ToggleButton");
+            String fallback = simple.matches("TextView|Button|EditText|CheckBox|RadioButton|Switch|MaterialButton|Chip|MaterialSwitch|TextInputEditText|ExtendedFloatingActionButton|ToggleButton")
+                ? (simple.equals("TextInputEditText") ? "" : (simple.equals("ToggleButton") ? "Toggle" : simple)) : n.tag;
             String txt = n.get("text", null);
-            t.setText(txt != null ? txt : (hasPreset ? simple : fallback));
+            t.setText(txt != null ? txt : (hasPreset ? (simple.equals("ExtendedFloatingActionButton") ? "+ Create" : fallback) : fallback));
             t.setHint(n.get("hint", ""));
             float size = number(n.get("textSize", ""));
             if (size > 0) t.setTextSize(size);
             String st = n.get("textStyle", "");
             if (st.length() > 0) t.setTypeface(null, (st.contains("bold") ? 1 : 0) | (st.contains("italic") ? 2 : 0));
-            if (simple.equals("MaterialButton")) {
+            if (simple.equals("MaterialButton") || simple.equals("ExtendedFloatingActionButton")) {
                 t.setTextColor(parseColorOr(n.get("textColor", ""), th.onAccent));
             } else {
                 if (dark) t.setTextColor(0xFFEAF0FF);
@@ -1535,8 +1952,8 @@ final class XmlDesigner extends ContextWrapper {
 
         if (v instanceof ViewGroup && (n.group() || simple.equals("TextInputLayout"))) {
             if (!live) {
-                v.setMinimumHeight(dp(48));
-                v.setMinimumWidth(dp(48));
+                v.setMinimumHeight(n.kids.isEmpty() ? dp(72) : dp(48));
+                v.setMinimumWidth(n.kids.isEmpty() ? dp(84) : dp(48));
             }
             for (Node k : n.kids) ((ViewGroup) v).addView(build(k), params(k, (ViewGroup) v));
         }
@@ -1556,6 +1973,7 @@ final class XmlDesigner extends ContextWrapper {
             return v;
         }
         outline(v, false);
+        applyContainerCue(v, n);
         final GestureDetector g = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override
             public boolean onDown(MotionEvent e) {
@@ -1622,7 +2040,10 @@ final class XmlDesigner extends ContextWrapper {
         quick.setVisibility(View.GONE);
         mark(null);
         if (dragged.parent != null) trash.setVisibility(View.VISIBLE);
-        v.startDrag(ClipData.newPlainText("view", "view"), new View.DragShadowBuilder(v), null, 0);
+        ClipData cd = ClipData.newPlainText("view", "view");
+        View.DragShadowBuilder sb = new View.DragShadowBuilder(v);
+        if (Build.VERSION.SDK_INT >= 24) v.startDragAndDrop(cd, sb, null, 0);
+        else v.startDrag(cd, sb, null, 0);
     }
 
     void aim(Node n, View v, float x, float y) {
@@ -1638,10 +2059,11 @@ final class XmlDesigner extends ContextWrapper {
         Node to;
         int i = 0;
         boolean edge = false;
-        if (n != root && n.parent != null && !n.parent.full()) {
+        if (n != root && n.parent != null && !n.parent.full() && !(n.group() && n.kids.isEmpty())) {
             boolean across = isRow(n.parent);
-            float at = across ? x : y, len = across ? v.getWidth() : v.getHeight(), band = Math.min(dp(16), len / 4);
-            edge = at < band || at > len - band;
+            float at = across ? x : y, len = across ? v.getWidth() : v.getHeight();
+            float band = n.group() ? Math.min(dp(10), len / 6f) : Math.min(dp(16), len / 4f);
+            edge = len > dp(12) && (at < band || at > len - band);
         }
         if (n.group() && !edge && !(n.full() && dragged.parent != n)) {
             to = n;
@@ -1717,8 +2139,11 @@ final class XmlDesigner extends ContextWrapper {
         hideHint();
         dragged = null;
         trash.setVisibility(View.GONE);
-        for (View x : views.values()) outline(x, false);
-        outline(views.get(selected), true);
+        for (Map.Entry<Node, View> e : views.entrySet()) {
+            outline(e.getValue(), false);
+            applyContainerCue(e.getValue(), e.getKey());
+        }
+        if (selected != null) outline(views.get(selected), true);
     }
 
     void removeGhost() {
@@ -1945,6 +2370,39 @@ final class XmlDesigner extends ContextWrapper {
         }
     }
 
+    static class EmptyHint extends Drawable {
+        final float d;
+        final int accent;
+        final String label;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        EmptyHint(float density, int accent, String tag) {
+            this.d = density;
+            this.accent = accent;
+            this.label = "Drop inside " + tag;
+        }
+
+        public void draw(Canvas c) {
+            android.graphics.Rect r = getBounds();
+            if (r.width() < 24 * d || r.height() < 24 * d) return;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(1f, d));
+            p.setColor((0x55 << 24) | (accent & 0x00FFFFFF));
+            p.setPathEffect(new DashPathEffect(new float[]{5 * d, 4 * d}, 0));
+            c.drawRoundRect(r.left + d, r.top + d, r.right - d, r.bottom - d, 6 * d, 6 * d, p);
+            p.setPathEffect(null);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor((0x88 << 24) | (accent & 0x00FFFFFF));
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setTextSize(10.5f * d);
+            c.drawText(label, r.exactCenterX(), r.exactCenterY() + 3.5f * d, p);
+        }
+
+        public void setAlpha(int a) {}
+        public void setColorFilter(ColorFilter f) {}
+        public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
     static class Frame extends Drawable {
         final float d;
         final int accent;
@@ -2069,17 +2527,27 @@ final class XmlDesigner extends ContextWrapper {
     }
 
     static final String[] HINTS = {
-        "<LinearLayout", "<FrameLayout", "<ScrollView", "<TextView", "<Button", "<EditText", "<ImageView",
-        "<CheckBox", "<Switch", "<ProgressBar", "<SeekBar", "<View",
+        "<LinearLayout", "<FrameLayout", "<RelativeLayout", "<GridLayout", "<TableLayout", "<TableRow", "<RadioGroup", "<ScrollView",
+        "<androidx.constraintlayout.widget.ConstraintLayout", "<androidx.core.widget.NestedScrollView",
+        "<androidx.swiperefreshlayout.widget.SwipeRefreshLayout",
+        "<TextView", "<Button", "<EditText", "<ImageView", "<ImageButton", "<Spinner", "<RatingBar", "<ToggleButton",
+        "<CheckBox", "<RadioButton", "<Switch", "<ProgressBar", "<SeekBar", "<View", "<WebView", "<CalendarView",
         "<androidx.recyclerview.widget.RecyclerView",
+        "<androidx.appcompat.widget.SearchView",
         "<com.google.android.material.button.MaterialButton",
         "<com.google.android.material.floatingactionbutton.FloatingActionButton",
+        "<com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton",
         "<com.google.android.material.card.MaterialCardView",
         "<com.google.android.material.textfield.TextInputLayout",
         "<com.google.android.material.appbar.MaterialToolbar",
         "<com.google.android.material.bottomnavigation.BottomNavigationView",
+        "<com.google.android.material.tabs.TabLayout",
+        "<com.google.android.material.chip.ChipGroup",
         "<com.google.android.material.chip.Chip",
         "<com.google.android.material.materialswitch.MaterialSwitch",
+        "<com.google.android.material.slider.Slider",
+        "<com.google.android.material.progressindicator.LinearProgressIndicator",
+        "<com.google.android.material.progressindicator.CircularProgressIndicator",
         "</", "/>",
         "android:id=\"@+id/\"", "android:layout_width=\"match_parent\"", "android:layout_width=\"wrap_content\"",
         "android:layout_height=\"match_parent\"", "android:layout_height=\"wrap_content\"", "android:layout_weight=\"1\"",
@@ -2652,7 +3120,8 @@ final class XmlDesigner extends ContextWrapper {
             multi ? "Multi-select off" : "Multi-select on",
             "Copy", "Paste", "Duplicate", "Delete",
             "Wrap in column", "Wrap in row",
-            "Save as template", "Insert template"
+            "Save as template", "Insert template",
+            "Move into container...", "Swap H/V orientation"
         };
         Sheet sh = new Sheet(act, th).title("Edit View", selected == null ? "No selection" : XmlCodeGen.simpleType(selected.tag));
         for (int i = 0; i < items.length; i++) {
@@ -2660,10 +3129,78 @@ final class XmlDesigner extends ContextWrapper {
             sh.option(items[i], false, new Runnable() {
                 public void run() {
                     try {
-                        edit(w);
+                        if (w == 9) moveIntoContainerMenu();
+                        else if (w == 10) swapOrientation();
+                        else edit(w);
                     } catch (Exception e) {
                         toast("Action failed: " + e.getMessage());
                     }
+                }
+            });
+        }
+        sh.done("Cancel").show();
+    }
+
+    void swapOrientation() {
+        Node n = selected;
+        if (n == null || (!XmlCodeGen.simpleType(n.tag).equals("LinearLayout") && !XmlCodeGen.simpleType(n.tag).equals("RadioGroup"))) {
+            if (n != null && n.parent != null && (XmlCodeGen.simpleType(n.parent.tag).equals("LinearLayout") || XmlCodeGen.simpleType(n.parent.tag).equals("RadioGroup"))) {
+                n = n.parent;
+            } else {
+                toast("Select a LinearLayout or RadioGroup first");
+                return;
+            }
+        }
+        snapshot();
+        String cur = n.get("orientation", XmlCodeGen.simpleType(n.tag).equals("RadioGroup") ? "vertical" : "horizontal");
+        n.a.put("android:orientation", cur.equals("vertical") ? "horizontal" : "vertical");
+        render();
+    }
+
+    void moveIntoContainerMenu() {
+        final ArrayList<Node> t = targets();
+        t.remove(root);
+        if (t.isEmpty()) {
+            toast("Select a view (not root) first");
+            return;
+        }
+        final ArrayList<Node> containers = new ArrayList<Node>();
+        for (Node n : all()) {
+            if (!n.group()) continue;
+            boolean insideMoved = false;
+            for (Node mv : t) {
+                for (Node q = n; q != null; q = q.parent) {
+                    if (q == mv) {
+                        insideMoved = true;
+                        break;
+                    }
+                }
+            }
+            if (!insideMoved && !(n.full() && !t.contains(n.kids.get(0)))) containers.add(n);
+        }
+        if (containers.isEmpty()) {
+            toast("No target container available");
+            return;
+        }
+        Sheet sh = new Sheet(act, th).title("Move Into Container", "Pick destination container");
+        for (final Node dest : containers) {
+            String id = dest.get("id", "").replace("@+id/", "");
+            String lbl = XmlCodeGen.simpleType(dest.tag) + (id.length() > 0 ? "  #" + id : "") + (dest == root ? " (root)" : "");
+            sh.option(lbl, false, new Runnable() {
+                public void run() {
+                    if (dest.tag.endsWith("ScrollView") && t.size() > 1) {
+                        toast("ScrollView can hold only one child");
+                        return;
+                    }
+                    snapshot();
+                    for (Node mv : t) {
+                        if (mv.parent != null) mv.parent.kids.remove(mv);
+                        mv.parent = dest;
+                        dest.kids.add(mv);
+                    }
+                    picks.clear();
+                    selected = t.get(0);
+                    render();
                 }
             });
         }
@@ -2952,7 +3489,11 @@ final class XmlDesigner extends ContextWrapper {
     }
 
     boolean isRow(Node n) {
-        return n.tag.equals("LinearLayout") && !n.get("orientation", "").equals("vertical");
+        String s = XmlCodeGen.simpleType(n.tag);
+        if (s.equals("TableRow")) return true;
+        if (s.equals("ChipGroup")) return !n.get("orientation", "horizontal").equals("vertical");
+        if (s.equals("RadioGroup")) return n.get("orientation", "vertical").equals("horizontal");
+        return s.equals("LinearLayout") && !n.get("orientation", "").equals("vertical");
     }
 
     void clearIds(Node n) {

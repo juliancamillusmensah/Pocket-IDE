@@ -56,7 +56,9 @@ final class PcLocalBuild {
             p.targetSdk = num(gradle, "targetSdk(?:Version)?\\s*=?\\s*(\\d+)", 33);
             p.versionCode = num(gradle, "versionCode\\s*=?\\s*(\\d+)", 1);
             p.versionName = find(gradle, "versionName\\s*=?\\s*['\"]([^'\"]+)['\"]", "1.0");
-            p.javaVersion = parseJavaVersion(gradle);
+            String jvmPref = VPrefs.getKotlinJvmTarget(ctx);
+            p.javaVersion = ("1.8".equals(jvmPref) || "11".equals(jvmPref) || "17".equals(jvmPref))
+                    ? jvmPref : parseJavaVersion(gradle);
 
             File work = new File(ctx.getCacheDir(), "localbuild/" + safe(projectDir.getName()));
             work.mkdirs();
@@ -124,9 +126,13 @@ final class PcLocalBuild {
             File out = new File(work, safe(pkg) + suffix);
             out.delete();
             try (InputStream in = new FileInputStream(r.apk)) { PcFs.copy(in, out); }
-            return PcResult.ok(out, System.currentTimeMillis() - t0).withNotes(r.notes);
+            File saved = ApkVault.saveBuiltApk(ctx, out);
+            ApkVault.clearLastBuildLog(ctx);
+            return PcResult.ok(saved, System.currentTimeMillis() - t0).withNotes(r.notes);
         } catch (Throwable t) {
-            return PcResult.fail("Unexpected error: " + t, System.currentTimeMillis() - t0);
+            String msg = "Unexpected error: " + t;
+            ApkVault.saveBuildLog(ctx, msg);
+            return PcResult.fail(msg, System.currentTimeMillis() - t0);
         }
     }
 

@@ -7,6 +7,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -19,7 +20,7 @@ final class ReleaseSheetUi {
 		void onUpdated();
 	}
 
-	private static final int GREEN = 0xFF34C759;
+	private static final int GREEN = 0xFF2EBD59;
 
 	private final Activity act;
 	private final VTheme th;
@@ -124,11 +125,17 @@ final class ReleaseSheetUi {
 		ksInfo.setPadding(0, dp(4), 0, dp(8));
 		ksCard.addView(ksInfo);
 
+		HorizontalScrollView ksScroll = new HorizontalScrollView(act);
+		ksScroll.setHorizontalScrollBarEnabled(false);
 		LinearLayout ksBtns = new LinearLayout(act);
 		ksBtns.addView(chip(cfg.hasKeystoreFile() ? "Replace Keystore" : "Import Keystore", !cfg.hasKeystoreFile(), v -> {
 			sheet.dismiss();
 			if (host != null) host.pickKeystore();
 		}));
+		TextView genBtn = chip("Generate Keystore", true, v -> openGeneratorSheet());
+		LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-2, -2);
+		glp.leftMargin = dp(8);
+		ksBtns.addView(genBtn, glp);
 		if (cfg.hasKeystoreFile()) {
 			TextView rem = chip("Remove", false, v -> {
 				ReleaseConfig.removeKeystore(act);
@@ -136,11 +143,19 @@ final class ReleaseSheetUi {
 				if (host != null) host.onUpdated();
 				sheet.dismiss();
 			});
-			LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
-			rlp.leftMargin = dp(8);
-			ksBtns.addView(rem, rlp);
+			ksBtns.addView(rem, glp);
 		}
-		ksCard.addView(ksBtns);
+		ksScroll.addView(ksBtns);
+		ksCard.addView(ksScroll);
+
+		String fp = cfg.certificateFingerprints();
+		if (!fp.isEmpty()) {
+			TextView fpTv = tv(fp, 10, th.accent, false);
+			fpTv.setTypeface(Typeface.MONOSPACE);
+			fpTv.setTextIsSelectable(true);
+			fpTv.setPadding(0, dp(8), 0, dp(2));
+			ksCard.addView(fpTv);
+		}
 
 		final EditText aliasIn = input("Key alias (optional — uses first key if blank)", cfg.alias, false);
 		final EditText storePassIn = input("Keystore password (session only)", "", true);
@@ -162,13 +177,57 @@ final class ReleaseSheetUi {
 			String kp = keyPassIn.getText().toString();
 			if (sp.length() > 0) ReleaseConfig.setSessionPasswords(sp, kp);
 			if (cfg.releaseMode && !cfg.hasKeystoreFile()) {
-				toast("Import a keystore first to enable release signing");
+				toast("Import or generate a keystore first to enable release signing");
 				cfg.releaseMode = false;
 			}
 			cfg.save(act);
 			if (host != null) host.onUpdated();
 			toast(cfg.releaseMode ? "Release mode active" : cfg.minifyEnabled ? "Debug signing + R8 active" : "Debug build active");
 			return true;
+		}).show();
+	}
+
+	private void openGeneratorSheet() {
+		final Sheet g = new Sheet(act, th).title("Generate PKCS12 Keystore", "2048-bit RSA · SHA256withRSA · On-device");
+		final EditText nameIn = input("Keystore file (e.g. release.p12)", "release.p12", false);
+		final EditText aliasIn = input("Key alias", "release", false);
+		final EditText passIn = input("Password (min 6 chars)", "", true);
+		final EditText cnIn = input("Common Name (CN)", "Developer", false);
+		final EditText orgIn = input("Organization (O)", "Pocket IDE", false);
+		final EditText countryIn = input("Country (2-letter code)", "US", false);
+		final EditText yearsIn = input("Validity (years)", "25", false);
+		g.add(nameIn, 4);
+		g.add(aliasIn, 4);
+		g.add(passIn, 4);
+		g.add(cnIn, 4);
+		g.add(orgIn, 4);
+		g.add(countryIn, 4);
+		g.add(yearsIn, 4);
+		g.buttons("Cancel", "Create Keystore", () -> {
+			try {
+				char[] pass = passIn.getText().toString().toCharArray();
+				int yrs = 25;
+				try { yrs = Integer.parseInt(yearsIn.getText().toString().trim()); } catch (Exception ignored) {}
+				String al = aliasIn.getText().toString().trim();
+				if (al.isEmpty()) al = "release";
+				java.io.File out = ReleaseConfig.generatePkcs12Keystore(
+						act, nameIn.getText().toString(), al, pass, pass,
+						cnIn.getText().toString(), orgIn.getText().toString(), countryIn.getText().toString(), yrs);
+				cfg.keystorePath = out.getAbsolutePath();
+				cfg.alias = al;
+				cfg.releaseMode = true;
+				ReleaseConfig.setSessionPasswords(new String(pass), new String(pass));
+				java.util.Arrays.fill(pass, '\0');
+				cfg.save(act);
+				if (host != null) host.onUpdated();
+				toast("Generated " + out.getName() + " (SHA-256 RSA)");
+				sheet.dismiss();
+				open();
+				return true;
+			} catch (Exception ex) {
+				toast(ex.getMessage() != null ? ex.getMessage() : "Keystore generation failed");
+				return false;
+			}
 		}).show();
 	}
 

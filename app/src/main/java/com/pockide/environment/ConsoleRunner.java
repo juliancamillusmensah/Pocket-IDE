@@ -244,7 +244,48 @@ final class ConsoleRunner {
 			outTv.setTextColor(0xFF8B949E);
 			outTv.setText("Please wait…");
 			EXEC.execute(() -> {
-				final RunResult res = executeOnDevice(act, projectRoot, activeFile, stdinText);
+				final RunResult[] resHolder = new RunResult[1];
+				final Throwable[] errHolder = new Throwable[1];
+				ThreadGroup tg = new ThreadGroup("console-exec") {
+					@Override
+					public void uncaughtException(Thread t, Throwable e) {
+						synchronized (errHolder) {
+							if (errHolder[0] == null) errHolder[0] = e;
+						}
+					}
+				};
+				Thread runner = new Thread(tg, () -> {
+					try {
+						resHolder[0] = executeOnDevice(act, projectRoot, activeFile, stdinText);
+					} catch (Throwable t) {
+						synchronized (errHolder) {
+							if (errHolder[0] == null) errHolder[0] = t;
+						}
+					}
+				}, "console-runner-main", 8L * 1024L * 1024L);
+				runner.setUncaughtExceptionHandler((t, e) -> {
+					synchronized (errHolder) {
+						if (errHolder[0] == null) errHolder[0] = e;
+					}
+				});
+				runner.start();
+				try {
+					runner.join();
+				} catch (InterruptedException ie) {
+					Thread.currentThread().interrupt();
+				}
+				final RunResult res;
+				if (resHolder[0] != null) {
+					res = resHolder[0];
+				} else if (errHolder[0] != null) {
+					Throwable root = PcRef.root(errHolder[0]);
+					String msg = root instanceof OutOfMemoryError
+							? "Device ran out of memory running Kotlin/Java snippet. Enable Safe Mode in Settings."
+							: String.valueOf(root.getMessage() != null ? root.getMessage() : root);
+					res = new RunResult(false, "", msg, 0, "");
+				} else {
+					res = new RunResult(false, "", "Execution interrupted.", 0, "");
+				}
 				String fname = activeFile != null ? activeFile.getName() : "snippet";
 				recordHistory(act, new HistoryItem(fname, stdinText, res.ok, res.elapsedMs,
 						res.ok ? res.output : res.error));
@@ -311,7 +352,7 @@ final class ConsoleRunner {
 				@Override public void progress(String m) {}
 			};
 			PcProject p = new PcProject();
-			p.javaVersion = "1.8";
+			p.javaVersion = VPrefs.getKotlinJvmTarget(ctx);
 			p.minSdk = 24;
 			p.packageName = extractPackage(source);
 			p.workDir = work;
@@ -345,6 +386,8 @@ final class ConsoleRunner {
 			d8.run(c);
 
 			File dexFile = new File(c.dexDir, "classes.dex");
+			dexFile.setWritable(false, false);
+			dexFile.setReadOnly();
 			DexClassLoader loader = new DexClassLoader(
 					dexFile.getAbsolutePath(),
 					optDir.getAbsolutePath(),

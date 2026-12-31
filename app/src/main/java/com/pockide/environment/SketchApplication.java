@@ -23,6 +23,10 @@ public class SketchApplication extends Application {
 		Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
 			@Override
 			public void uncaughtException(Thread thread, Throwable ex) {
+				if (isBackgroundCompilerWorker(thread)) {
+					Log.e("PocketIDE", "Swallowed background compiler worker error on " + thread.getName(), ex);
+					return;
+				}
 				try {
 					Intent intent = new Intent(getApplicationContext(), DebugActivity.class);
 					intent.putExtra("error", Log.getStackTraceString(ex));
@@ -36,5 +40,15 @@ public class SketchApplication extends Application {
 				System.exit(2);
 			}
 		});
+	}
+
+	private static boolean isBackgroundCompilerWorker(Thread thread) {
+		if (thread == null || thread == android.os.Looper.getMainLooper().getThread()) return false;
+		String tName = thread.getName() != null ? thread.getName().toLowerCase(java.util.Locale.ROOT) : "";
+		ThreadGroup tg = thread.getThreadGroup();
+		String gName = tg != null && tg.getName() != null ? tg.getName().toLowerCase(java.util.Locale.ROOT) : "";
+		return gName.contains("kotlinc") || gName.contains("d8-exec") || gName.contains("pc-local") || gName.contains("console-exec")
+				|| tName.contains("kotlinc") || tName.contains("d8-worker") || tName.contains("forkjoinpool")
+				|| tName.contains("kotlinx.coroutines") || tName.contains("idea") || tName.contains("daemon");
 	}
 }

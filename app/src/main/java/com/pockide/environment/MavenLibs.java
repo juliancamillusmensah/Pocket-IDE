@@ -75,6 +75,10 @@ final class MavenLibs {
 			new Preset("Navigation Compose", "androidx.navigation", "navigation-compose", "2.8.5", "Compose", "Type-safe Compose screen navigation", false),
 			new Preset("Material Icons Ext", "androidx.compose.material", "material-icons-extended", "", "Compose", "Full Material icon pack (BOM-managed)", false),
 			new Preset("Room Runtime", "androidx.room", "room-runtime", "2.6.1", "Data", "Local SQLite persistence", false),
+			new Preset("DataStore Prefs", "androidx.datastore", "datastore-preferences", "1.1.1", "Data", "Async typed key-value storage", false),
+			new Preset("Material 3 Compose", "androidx.compose.material3", "material3", "", "Compose", "Material Design 3 Compose kit (BOM)", false),
+			new Preset("Lifecycle VM Compose", "androidx.lifecycle", "lifecycle-viewmodel-compose", "2.8.7", "Compose", "ViewModel integration for Compose", false),
+			new Preset("JUnit 4", "junit", "junit", "4.13.2", "Testing", "Standard JVM & Android unit testing", false),
 			new Preset("Timber", "com.jakewharton.timber", "timber", "5.0.1", "Utility", "Clean extensible Android logger", false)
 	};
 
@@ -246,5 +250,15 @@ final class MavenLibs {
 			sb.append(clean);
 		}
 		return removed ? sb.toString() : null;
+	}
+
+	/** Updates the version of an existing group:artifact coordinate line inside build.gradle(.kts). */
+	static String replaceVersion(String text, String group, String artifact, String newVersion) {
+		if (text == null || group == null || artifact == null || newVersion == null || newVersion.trim().isEmpty()) return null;
+		String v = newVersion.trim();
+		Pattern p = Pattern.compile("((['\"])" + Pattern.quote(group + ":" + artifact) + ":)([^'\"]+)(\\2)");
+		Matcher m = p.matcher(text);
+		if (!m.find()) return null;
+		return m.replaceFirst("$1" + Matcher.quoteReplacement(v) + "$4");
 	}
 }

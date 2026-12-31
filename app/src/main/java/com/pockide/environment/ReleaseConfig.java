@@ -180,4 +180,157 @@ final class ReleaseConfig {
 		cfg.save(ctx);
 		clearSessionPasswords();
 	}
+
+	/** Computes SHA-1 and SHA-256 certificate fingerprints for display in Signing Manager. */
+	String certificateFingerprints() {
+		if (!hasKeystoreFile() || sessionStorePass == null || sessionStorePass.length == 0) return "";
+		try {
+			KeyStore ks = openKeyStore(new File(keystorePath), sessionStorePass);
+			String target = alias;
+			if (target == null || target.isEmpty()) {
+				Enumeration<String> en = ks.aliases();
+				while (en.hasMoreElements()) {
+					String a = en.nextElement();
+					if (ks.isKeyEntry(a)) { target = a; break; }
+				}
+			}
+			Certificate cert = target == null ? null : ks.getCertificate(target);
+			if (cert == null) return "";
+			byte[] der = cert.getEncoded();
+			return "SHA-1:   " + digestHex(der, "SHA-1") + "\nSHA-256: " + digestHex(der, "SHA-256");
+		} catch (Exception e) {
+			return "";
+		}
+	}
+
+	private static String digestHex(byte[] data, String alg) throws Exception {
+		byte[] d = java.security.MessageDigest.getInstance(alg).digest(data);
+		StringBuilder sb = new StringBuilder(d.length * 3);
+		for (int i = 0; i < d.length; i++) {
+			if (i > 0) sb.append(':');
+			sb.append(String.format(java.util.Locale.US, "%02X", d[i] & 0xFF));
+		}
+		return sb.toString();
+	}
+
+	/**
+	 * Generates a 2048-bit RSA self-signed X.509 v3 certificate and saves it into a PKCS12 keystore
+	 * using pure Java DER encoding (zero sun.security dependencies; Android ART compatible).
+	 */
+	static File generatePkcs12Keystore(Context ctx, String fileName, String alias, char[] storePass, char[] keyPass,
+									  String cn, String org, String country, int validityYears) throws Exception {
+		String safeName = (fileName == null || fileName.trim().isEmpty()) ? "release.p12"
+				: fileName.trim().replaceAll("[^A-Za-z0-9._-]", "_");
+		if (!safeName.endsWith(".p12") && !safeName.endsWith(".pfx")) safeName += ".p12";
+		String keyAlias = (alias == null || alias.trim().isEmpty()) ? "release" : alias.trim();
+		if (storePass == null || storePass.length < 6) {
+			throw new PcException("Keystore password must be at least 6 characters.");
+		}
+		char[] kp = (keyPass != null && keyPass.length > 0) ? keyPass : storePass;
+
+		java.security.KeyPairGenerator kpg = java.security.KeyPairGenerator.getInstance("RSA");
+		kpg.initialize(2048, new java.security.SecureRandom());
+		java.security.KeyPair pair = kpg.generateKeyPair();
+
+		long now = System.currentTimeMillis();
+		long years = Math.max(1, Math.min(50, validityYears));
+		java.util.Date notBefore = new java.util.Date(now - 60_000L);
+		java.util.Date notAfter = new java.util.Date(now + years * 365L * 86_400_000L);
+
+		byte[] nameDer = derName(
+				cn == null || cn.trim().isEmpty() ? "Pocket IDE User" : cn.trim(),
+				org == null || org.trim().isEmpty() ? "Pocket IDE" : org.trim(),
+				country == null || country.trim().isEmpty() ? "US" : country.trim().toUpperCase(java.util.Locale.US));
+		byte[] algId = derSeq(derConcat(derOid(new int[]{1, 2, 840, 113549, 1, 1, 11}), new byte[]{0x05, 0x00}));
+		byte[] ver = derExplicit(0, derInt(new byte[]{2}));
+		byte[] serBytes = new byte[8];
+		new java.security.SecureRandom().nextBytes(serBytes);
+		serBytes[0] = (byte) ((serBytes[0] & 0x7F) | 0x01);
+		byte[] serial = derInt(serBytes);
+		byte[] validity = derSeq(derConcat(derUtcTime(notBefore), derUtcTime(notAfter)));
+		byte[] spki = pair.getPublic().getEncoded();
+		byte[] tbs = derSeq(derConcat(ver, serial, algId, nameDer, validity, nameDer, spki));
+
+		java.security.Signature sig = java.security.Signature.getInstance("SHA256withRSA");
+		sig.initSign(pair.getPrivate());
+		sig.update(tbs);
+		byte[] sigBytes = sig.sign();
+		byte[] bitString = new byte[sigBytes.length + 1];
+		bitString[0] = 0;
+		System.arraycopy(sigBytes, 0, bitString, 1, sigBytes.length);
+		byte[] certDer = derSeq(derConcat(tbs, algId, derTlv(0x03, bitString)));
+
+		java.security.cert.CertificateFactory cf = java.security.cert.CertificateFactory.getInstance("X.509");
+		X509Certificate cert = (X509Certificate) cf.generateCertificate(new java.io.ByteArrayInputStream(certDer));
+
+		KeyStore ks = KeyStore.getInstance("PKCS12");
+		ks.load(null, null);
+		ks.setKeyEntry(keyAlias, pair.getPrivate(), kp, new Certificate[]{cert});
+		File out = new File(keystoreDir(ctx), safeName);
+		try (java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+			ks.store(fos, storePass);
+		}
+		return out;
+	}
+
+	private static byte[] derName(String cn, String org, String c) throws Exception {
+		byte[] rdnC = derSet(derSeq(derConcat(derOid(new int[]{2, 5, 4, 6}), derTlv(0x13, c.getBytes(java.nio.charset.StandardCharsets.US_ASCII)))));
+		byte[] rdnO = derSet(derSeq(derConcat(derOid(new int[]{2, 5, 4, 10}), derTlv(0x0C, org.getBytes(java.nio.charset.StandardCharsets.UTF_8)))));
+		byte[] rdnCn = derSet(derSeq(derConcat(derOid(new int[]{2, 5, 4, 3}), derTlv(0x0C, cn.getBytes(java.nio.charset.StandardCharsets.UTF_8)))));
+		return derSeq(derConcat(rdnCn, rdnO, rdnC));
+	}
+
+	private static byte[] derUtcTime(java.util.Date date) {
+		java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyMMddHHmmss'Z'", java.util.Locale.US);
+		fmt.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+		return derTlv(0x17, fmt.format(date).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+	}
+
+	private static byte[] derOid(int[] arcs) {
+		java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+		bo.write(arcs[0] * 40 + arcs[1]);
+		for (int i = 2; i < arcs.length; i++) {
+			int v = arcs[i];
+			byte[] tmp = new byte[5];
+			int pos = 4;
+			tmp[pos--] = (byte) (v & 0x7F);
+			while ((v >>>= 7) != 0) tmp[pos--] = (byte) ((v & 0x7F) | 0x80);
+			bo.write(tmp, pos + 1, 4 - pos);
+		}
+		return derTlv(0x06, bo.toByteArray());
+	}
+
+	private static byte[] derInt(byte[] b) { return derTlv(0x02, b); }
+	private static byte[] derSeq(byte[] b) { return derTlv(0x30, b); }
+	private static byte[] derSet(byte[] b) { return derTlv(0x31, b); }
+	private static byte[] derExplicit(int tag, byte[] b) { return derTlv(0xA0 | tag, b); }
+
+	private static byte[] derConcat(byte[]... parts) {
+		int total = 0;
+		for (byte[] p : parts) total += p.length;
+		byte[] out = new byte[total];
+		int off = 0;
+		for (byte[] p : parts) { System.arraycopy(p, 0, out, off, p.length); off += p.length; }
+		return out;
+	}
+
+	private static byte[] derTlv(int tag, byte[] val) {
+		int len = val.length;
+		byte[] lenBytes;
+		if (len < 128) {
+			lenBytes = new byte[]{(byte) len};
+		} else {
+			int n = 0;
+			int t = len;
+			while (t > 0) { n++; t >>>= 8; }
+			lenBytes = new byte[n + 1];
+			lenBytes[0] = (byte) (0x80 | n);
+			for (int i = 0; i < n; i++) lenBytes[n - i] = (byte) ((len >>> (i * 8)) & 0xFF);
+		}
+		byte[] out = new byte[1 + lenBytes.length + len];
+		out[0] = (byte) tag;
+		System.arraycopy(lenBytes, 0, out, 1, lenBytes.length);
+		System.arraycopy(val, 0, out, 1 + lenBytes.length, len);
+		return out;
+	}
 }

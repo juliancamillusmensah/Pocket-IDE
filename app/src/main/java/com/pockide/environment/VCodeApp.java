@@ -168,15 +168,18 @@ final class VCodeApp {
 	private ArrayList<Complete.Item> curSug = new ArrayList<Complete.Item>();
 	private int curPrefix;
 	private int diagCount;
+	private long lastProfiledEndMs;
+	private int lastBreadcrumbLine = -1;
 	private final Runnable autosave = new Runnable() {
 		@Override
 		public void run() {
-			if (prefs.autoSave) saveAll(false);
+			if (prefs.autoSave) saveAll(false, false);
 		}
 	};
 
 	private static final class Pane {
 		CodeEditor ed;
+		CodeMinimapView minimap;
 		Doc doc;
 		FrameLayout frame;
 		View hint;
@@ -285,10 +288,10 @@ final class VCodeApp {
 		ImageView v = new ImageView(act);
 		v.setImageDrawable(new Ic(kind, th.fg));
 		v.setScaleType(ImageView.ScaleType.FIT_CENTER);
-		v.setPadding(dp(10), dp(10), dp(10), dp(10));
-		v.setBackground(ripple(0, 21));
+		v.setPadding(dp(12), dp(12), dp(12), dp(12));
+		v.setBackground(ripple(0, 24));
 		v.setOnClickListener(l);
-		v.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
+		v.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
 		return v;
 	}
 
@@ -296,19 +299,27 @@ final class VCodeApp {
 		TextView b = tv(t, 14, primary ? th.onAccent : th.accent);
 		b.setTypeface(Typeface.DEFAULT_BOLD);
 		b.setGravity(Gravity.CENTER);
-		b.setPadding(dp(14), dp(9), dp(14), dp(9));
+		b.setMinimumHeight(dp(48));
+		b.setSingleLine(true);
+		b.setEllipsize(TextUtils.TruncateAt.END);
+		b.setPadding(dp(14), dp(10), dp(14), dp(10));
 		b.setBackground(ripple(primary ? th.accent : 0, 10));
 		b.setOnClickListener(l);
 		return b;
 	}
 
 	private TextView key(String t, View.OnClickListener l) {
-		TextView b = tv(t, 15, th.fg);
+		TextView b = tv(t, 14, th.fg);
 		b.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
 		b.setGravity(Gravity.CENTER);
-		b.setMinWidth(dp(38));
-		b.setPadding(dp(8), dp(8), dp(8), dp(8));
-		b.setBackground(ripple(VTheme.blend(th.bar, th.fg, 0.1f), 7));
+		b.setMinWidth(dp(42));
+		b.setMinimumHeight(dp(42));
+		b.setPadding(dp(9), dp(8), dp(9), dp(8));
+		GradientDrawable g = new GradientDrawable();
+		g.setColor(th.surface);
+		g.setCornerRadius(dp(8));
+		g.setStroke(Math.max(1, dp(1)), th.border);
+		b.setBackground(new RippleDrawable(ColorStateList.valueOf(th.ripple), g, maskShape(8)));
 		b.setOnClickListener(l);
 		return b;
 	}
@@ -317,10 +328,10 @@ final class VCodeApp {
 		ImageView v = new ImageView(act);
 		v.setImageDrawable(new Ic(kind, th.fg));
 		v.setScaleType(ImageView.ScaleType.FIT_CENTER);
-		v.setPadding(dp(9), dp(9), dp(9), dp(9));
-		v.setBackground(ripple(VTheme.blend(th.bar, th.fg, 0.1f), 7));
+		v.setPadding(dp(10), dp(10), dp(10), dp(10));
+		v.setBackground(ripple(VTheme.blend(th.bar, th.fg, 0.1f), 8));
 		v.setOnClickListener(l);
-		v.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(38)));
+		v.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(42)));
 		return v;
 	}
 
@@ -332,7 +343,9 @@ final class VCodeApp {
 	private TextView chip(String t, boolean on, View.OnClickListener l) {
 		TextView c = tv(t, 13, th.fg);
 		c.setGravity(Gravity.CENTER);
-		c.setPadding(dp(13), dp(7), dp(13), dp(7));
+		c.setSingleLine(true);
+		c.setMinimumHeight(dp(40));
+		c.setPadding(dp(14), dp(8), dp(14), dp(8));
 		styleChip(c, on);
 		c.setOnClickListener(l);
 		return c;
@@ -362,9 +375,11 @@ final class VCodeApp {
 		LinearLayout b = new LinearLayout(act);
 		b.setGravity(Gravity.CENTER_VERTICAL);
 		b.setBackgroundColor(th.bar);
-		b.setPadding(dp(4), dp(th.oneUi() ? 8 : 4), dp(4), dp(th.oneUi() ? 8 : 4));
+		int vPad = Math.max(2, (th.oneUi() ? 8 : 4) + prefs.densityPadDelta());
+		b.setPadding(dp(4), dp(vPad), dp(4), dp(vPad));
 		LinearLayout col = new LinearLayout(act);
 		col.setOrientation(LinearLayout.VERTICAL);
+		col.setMinimumWidth(dp(84));
 		col.setPadding(dp(th.oneUi() ? 14 : 10), 0, dp(8), 0);
 		titleView = tv(title, th.oneUi() ? 20 : 17, th.fg);
 		titleView.setTypeface(Typeface.DEFAULT_BOLD);
@@ -377,7 +392,30 @@ final class VCodeApp {
 		subView.setVisibility(sub == null || sub.length() == 0 ? View.GONE : View.VISIBLE);
 		col.addView(subView);
 		b.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
-		for (View a : actions) b.addView(a);
+		if (actions.length <= 3) {
+			for (View a : actions) b.addView(a);
+		} else {
+			// Keep index 1 directly attached so showWorkspace() can place col right after actions[0] (menu),
+			// while remaining actions scroll safely on ultra-narrow or split-screen widths.
+			b.addView(actions[0]);
+			HorizontalScrollView ah = new HorizontalScrollView(act) {
+				@Override
+				protected void onMeasure(int ws, int hs) {
+					int cap = Math.max(dp(128), act.getResources().getDisplayMetrics().widthPixels - dp(156));
+					int wMode = MeasureSpec.getMode(ws);
+					int wSize = MeasureSpec.getSize(ws);
+					int bounded = wMode == MeasureSpec.UNSPECIFIED ? MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST)
+							: MeasureSpec.makeMeasureSpec(Math.min(wSize, cap), wMode);
+					super.onMeasure(bounded, hs);
+				}
+			};
+			ah.setHorizontalScrollBarEnabled(false);
+			LinearLayout ar = new LinearLayout(act);
+			ar.setGravity(Gravity.CENTER_VERTICAL);
+			for (int i = 1; i < actions.length; i++) ar.addView(actions[i]);
+			ah.addView(ar);
+			b.addView(ah, new LinearLayout.LayoutParams(-2, -2));
+		}
 		return b;
 	}
 
@@ -495,6 +533,8 @@ final class VCodeApp {
 
 	private void applyBars() {
 		try {
+			if (prefs.keepScreenOn) act.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+			else act.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 			act.getWindow().setStatusBarColor(th.glass() ? th.bgTop | 0xFF000000 : th.bar);
 			act.getWindow().setNavigationBarColor(th.glass() ? th.bgBottom | 0xFF000000 : th.bar);
 			if (Build.VERSION.SDK_INT >= 23) {
@@ -630,6 +670,11 @@ final class VCodeApp {
 			@Override
 			public void buildTools() {
 				openBuildTools();
+			}
+
+			@Override
+			public void mcpHub() {
+				openMcpHub();
 			}
 
 			@Override
@@ -1411,11 +1456,26 @@ final class VCodeApp {
 
 	// ------------------------------------------------------------------ zip via Storage Access Framework
 
-	private void exportZip(File dir) {
+	private void exportZip(final File dir) {
 		if (dir == null || !dir.isDirectory()) {
 			toast("Nothing to export");
 			return;
 		}
+		final Fs.ZipSummary sum = Fs.zipSummary(dir);
+		String zipInfo = "Clean ZIP ready: " + sum.includedFiles + " source files (" + BuildToolsPaths.formatBytes(sum.includedBytes) + ")";
+		if (sum.skippedFiles > 0) {
+			zipInfo += "\nExcludes " + sum.skippedFiles + " cache/.git/APK files (" + BuildToolsPaths.formatBytes(sum.skippedBytes) + " saved)";
+		}
+		new Sheet(act, th).title("Export & Publish", dir.getName() + "  ·  Clean source archive or Git remote push")
+				.message(zipInfo)
+				.action(Ic.ZIP, "Export Clean ZIP (.zip)", "Save clean project archive via Android file picker", false, () -> launchZipSaf(dir))
+				.action(Ic.HISTORY, "Push Directly to GitHub / Remote", "Open Version Control to commit & push to GitHub", false, this::openGitSheet)
+				.action(Ic.WARN, "Pre-Commit Secret Scan & .gitignore", "Scan for tokens/keys before publishing", false, this::openGitGuard)
+				.done("Close").show();
+	}
+
+	private void launchZipSaf(File dir) {
+		if (dir == null || !dir.isDirectory()) return;
 		pendingExport = dir;
 		Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
 		i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -1747,16 +1807,32 @@ final class VCodeApp {
 		root.setOrientation(LinearLayout.VERTICAL);
 		paintBackdrop(root, th.bg);
 		final boolean gradle = GitHubBuild.isGradleProject(project);
-		ImageView runBtn = gradle ? iconBtn(Ic.TERMINAL, v -> {
-			saveAll(false);
-			buildSheet();
-		}) : iconBtn(Ic.PLAY, v -> runPreview());
-		if (gradle) {
-			runBtn.setImageDrawable(new Ic(Ic.TERMINAL, GitHubBuild.running() ? th.accent : th.fg));
-			runBtn.setContentDescription("Build APK");
-		}
+		TextView runPill = tv(gradle ? (GitHubBuild.running() ? "Building…" : "Build") : "Run", 12, th.onAccent);
+		runPill.setTypeface(Typeface.DEFAULT_BOLD);
+		runPill.setGravity(Gravity.CENTER);
+		runPill.setMinimumHeight(dp(34));
+		runPill.setPadding(dp(12), dp(6), dp(12), dp(6));
+		GradientDrawable runGrad = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{th.accent, th.accent2});
+		runGrad.setCornerRadius(dp(14));
+		runPill.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), runGrad, null));
+		runPill.setContentDescription(gradle ? "Build APK" : "Run preview");
+		runPill.setOnClickListener(v -> {
+			if (gradle) {
+				saveAll(false);
+				buildSheet();
+			} else {
+				runPreview();
+			}
+		});
+		LinearLayout.LayoutParams rpl = new LinearLayout.LayoutParams(-2, dp(34));
+		rpl.setMargins(dp(4), 0, dp(4), 0);
+		runPill.setLayoutParams(rpl);
+
+		ImageView mcpBtn = iconBtn(Ic.PLUG, v -> openMcpHub());
+		mcpBtn.setContentDescription("MCP Studio");
+
 		root.addView(topBar(project.getName(), "", iconBtn(Ic.MENU, v -> toggleExplorer()), iconBtn(Ic.SPARK, v -> aiPanel()),
-				iconBtn(Ic.COMMAND, v -> omnibar("")), runBtn, iconBtn(Ic.MORE, this::quickMenu)));
+				mcpBtn, iconBtn(Ic.COMMAND, v -> omnibar("")), runPill, iconBtn(Ic.MORE, this::quickMenu)));
 		// the menu icon sits first so move the title column after it
 		LinearLayout bar0 = (LinearLayout) root.getChildAt(0);
 		View titleCol = bar0.getChildAt(0);
@@ -1769,6 +1845,7 @@ final class VCodeApp {
 		tabsScroll.setBackgroundColor(th.bar);
 		tabsScroll.setHorizontalScrollBarEnabled(false);
 		tabsRow = new LinearLayout(act);
+		tabsRow.setPadding(dp(8), dp(5), dp(8), dp(5));
 		tabsScroll.addView(tabsRow);
 		root.addView(tabsScroll, new LinearLayout.LayoutParams(-1, -2));
 
@@ -1816,6 +1893,29 @@ final class VCodeApp {
 			@Override
 			public void onShowProblems() {
 				diagnosticsDialog();
+			}
+
+			@Override
+			public void onQuickFixMenu(final Diag.Issue issue) {
+				final Pane cp = pane();
+				Sheet sh = new Sheet(act, th).title(issue.isWarning() ? "Warning Actions" : "Error Actions",
+						"Line " + issue.line + " · " + issue.msg);
+				if (issue.hasFix()) {
+					sh.action(Ic.SPARK, issue.fixLabel, "Apply automatic quick fix on this line", false, () -> {
+						if (cp != null && cp.doc != null && cp.ed.applyQuickFix(issue)) {
+							refreshOverlays(cp);
+						}
+					});
+				}
+				sh.action(Ic.COMMAND, "Fix with AI & MCP", "Ask the coding agent to repair this line", false, () -> {
+					String path = (cp != null && cp.doc != null && project != null) ? Fs.rel(project, cp.doc.file) : "current file";
+					openAiWithPrompt("Fix this issue in " + path + " at line " + issue.line + ": " + issue.msg, true);
+				});
+				sh.action(Ic.INFO, "Explain this issue", "Inspect root cause and recommended fix", false, () -> {
+					openAiWithPrompt("Briefly explain this error on line " + issue.line + " and how to fix it: " + issue.msg, true);
+				});
+				sh.action(Ic.WARN, "Show all Problems", "Open project diagnostics panel", false, () -> diagnosticsDialog());
+				sh.done("Close").show();
 			}
 		});
 		scrim = new View(act);
@@ -1872,7 +1972,11 @@ final class VCodeApp {
 		updateStatus();
 	}
 
-	private LinearLayout buildStatusBar() {
+	private View buildStatusBar() {
+		HorizontalScrollView hs = new HorizontalScrollView(act);
+		hs.setHorizontalScrollBarEnabled(false);
+		hs.setFillViewport(true);
+		hs.setBackgroundColor(th.bar);
 		LinearLayout sb = new LinearLayout(act);
 		sb.setGravity(Gravity.CENTER_VERTICAL);
 		sb.setBackgroundColor(th.bar);
@@ -1895,28 +1999,34 @@ final class VCodeApp {
 		stWarn.setCompoundDrawablePadding(dp(4));
 		stWarn.setTextColor(th.warn);
 		stWarn.setVisibility(View.GONE);
-		TextView stLog = seg("Log", v -> ConsoleSheetUi.show(act, th, io, prompt -> openAiWithPrompt(prompt, true)));
+		TextView stLog = seg("Log", v -> openConsoleLogcat());
 		Ic li = new Ic(Ic.TERMINAL, th.muted);
 		li.setBounds(0, 0, dp(12), dp(12));
 		stLog.setCompoundDrawables(li, null, null, null);
 		stLog.setCompoundDrawablePadding(dp(4));
 		stInfo = tv("", 11, th.muted);
-		stInfo.setGravity(Gravity.END);
+		stInfo.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
 		stInfo.setSingleLine(true);
-		stInfo.setPadding(dp(8), dp(5), dp(8), dp(5));
+		stInfo.setPadding(dp(10), dp(6), dp(8), dp(6));
+		TextView stMcp = seg("MCP " + McpManager.enabledCount(act), v -> openMcpHub());
+		stMcp.setTextColor(McpManager.enabledCount(act) > 0 ? th.accent2 : th.muted);
 		sb.addView(stPos);
 		sb.addView(stLang);
 		sb.addView(stIndent);
 		sb.addView(stWarn);
 		sb.addView(stLog);
+		sb.addView(stMcp);
 		sb.addView(stInfo, new LinearLayout.LayoutParams(0, -2, 1f));
-		return sb;
+		hs.addView(sb, new ViewGroup.LayoutParams(-2, -2));
+		return hs;
 	}
 
 	private TextView seg(String t, View.OnClickListener l) {
 		TextView s = tv(t, 11, th.muted);
 		s.setSingleLine(true);
-		s.setPadding(dp(8), dp(6), dp(8), dp(6));
+		s.setGravity(Gravity.CENTER_VERTICAL);
+		s.setMinimumHeight(dp(34));
+		s.setPadding(dp(9), dp(7), dp(9), dp(7));
 		if (l != null) {
 			s.setBackground(ripple(0, 6));
 			s.setOnClickListener(l);
@@ -1952,7 +2062,7 @@ final class VCodeApp {
 				continue;
 			}
 			final int idx = i;
-			Pane p = new Pane();
+			final Pane p = new Pane();
 			p.ed = new CodeEditor(act);
 			p.ed.apply(prefs);
 			p.ed.setProjectSymbols(projectSymbols);
@@ -1960,9 +2070,18 @@ final class VCodeApp {
 			p.ed.setOnFocusChangeListener((v, f) -> {
 				if (f) setActive(idx);
 			});
+			p.minimap = new CodeMinimapView(act, p.ed, th);
+			p.minimap.setVisibility(prefs.showMinimap ? View.VISIBLE : View.GONE);
+			p.ed.setOnScrollListener(() -> {
+				if (p.minimap != null) p.minimap.invalidate();
+			});
+			LinearLayout edRow = new LinearLayout(act);
+			edRow.setOrientation(LinearLayout.HORIZONTAL);
+			edRow.addView(p.ed, new LinearLayout.LayoutParams(0, -1, 1f));
+			edRow.addView(p.minimap, new LinearLayout.LayoutParams(dp(24), -1));
 			p.frame = new FrameLayout(act);
 			p.frame.setBackgroundColor(th.bg);
-			p.frame.addView(p.ed, new FrameLayout.LayoutParams(-1, -1));
+			p.frame.addView(edRow, new FrameLayout.LayoutParams(-1, -1));
 			p.hint = buildWelcome();
 			p.frame.addView(p.hint, new FrameLayout.LayoutParams(-1, -1));
 			editorsBox.addView(p.frame, new LinearLayout.LayoutParams(portrait ? -1 : 0, portrait ? 0 : -1, weight));
@@ -1983,19 +2102,37 @@ final class VCodeApp {
 		LinearLayout c = new LinearLayout(act);
 		c.setOrientation(LinearLayout.VERTICAL);
 		c.setGravity(Gravity.CENTER);
-		c.setPadding(dp(24), dp(24), dp(24), dp(24));
-		ImageView logo = iconView(Ic.COMMAND, 52, VTheme.blend(th.bg, th.fg, 0.25f));
-		c.addView(logo);
-		TextView t = tv("Open something to start", 16, th.muted);
-		t.setPadding(0, dp(10), 0, dp(14));
+		c.setPadding(dp(20), dp(24), dp(20), dp(24));
+		FrameLayout emblem = new FrameLayout(act);
+		final float embRad = dp(16);
+		ImageView logoImg = new ImageView(act);
+		logoImg.setImageResource(R.drawable.img_pocket_logo);
+		logoImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+		logoImg.setContentDescription("Pocket IDE logo");
+		emblem.addView(logoImg, new FrameLayout.LayoutParams(-1, -1));
+		if (Build.VERSION.SDK_INT >= 21) {
+			emblem.setOutlineProvider(new android.view.ViewOutlineProvider() {
+				@Override
+				public void getOutline(View view, android.graphics.Outline outline) {
+					outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), embRad);
+				}
+			});
+			emblem.setClipToOutline(true);
+		}
+		c.addView(emblem, new LinearLayout.LayoutParams(dp(64), dp(64)));
+		TextView t = tv("Pocket IDE · Open a file", 16, th.muted);
+		t.setTypeface(Typeface.DEFAULT_BOLD);
+		t.setPadding(0, dp(12), 0, dp(14));
 		c.addView(t);
+		int cardW = Math.min(dp(340), Math.max(dp(220), act.getResources().getDisplayMetrics().widthPixels - dp(40)));
 		String[][] items = {{"Go to file", "Ctrl+P", "0"}, {"Command palette", "Ctrl+Shift+P", "1"}, {"New file", "", "2"}, {"Find in project", "Ctrl+F", "3"},
 				{"File explorer", "Ctrl+B", "4"}, {"AI assistant", "", "5"}};
 		for (final String[] it : items) {
 			LinearLayout r = new LinearLayout(act);
 			r.setGravity(Gravity.CENTER_VERTICAL);
+			r.setMinimumHeight(dp(48));
 			r.setPadding(dp(14), dp(11), dp(14), dp(11));
-			r.setBackground(ripple(th.surface, 10));
+			r.setBackground(ripple(th.surface, 12));
 			TextView a = tv(it[0], 14, th.fg);
 			r.addView(a, new LinearLayout.LayoutParams(0, -2, 1f));
 			TextView b = tv(it[1], 11, th.muted);
@@ -2010,7 +2147,7 @@ final class VCodeApp {
 				else if (which == 5) aiPanel();
 				else toggleExplorer();
 			});
-			LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(280), -2);
+			LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardW, -2);
 			lp.bottomMargin = dp(8);
 			c.addView(r, lp);
 		}
@@ -2045,11 +2182,16 @@ final class VCodeApp {
 		if (d == null) {
 			p.hint.setVisibility(View.VISIBLE);
 			p.ed.setVisibility(View.INVISIBLE);
+			if (p.minimap != null) p.minimap.setVisibility(View.GONE);
 			return;
 		}
 		p.hint.setVisibility(View.GONE);
 		p.ed.setVisibility(View.VISIBLE);
 		p.ed.load(d);
+		if (p.minimap != null) {
+			p.minimap.setVisibility(prefs.showMinimap ? View.VISIBLE : View.GONE);
+			p.minimap.refresh(Lang.forFile(d.name()));
+		}
 	}
 
 	private CodeEditor.Listener listener(final Pane p) {
@@ -2062,12 +2204,13 @@ final class VCodeApp {
 					updateStatus();
 				}
 				main.removeCallbacks(autosave);
-				main.postDelayed(autosave, 1500);
+				main.postDelayed(autosave, Math.max(400, prefs.autoSaveDelayMs));
 				scheduleXml();
 				if (splitPreview != null && splitPreview.isShowing() && p.doc != null && WebSplitPreview.isWebFile(p.doc.file)) {
 					main.removeCallbacks(webSplitReload);
 					main.postDelayed(webSplitReload, 380);
 				}
+				if (p.minimap != null && p.doc != null) p.minimap.refresh(Lang.forFile(p.doc.name()));
 				if (pane() == p) refreshOverlays(p);
 			}
 
@@ -2076,6 +2219,11 @@ final class VCodeApp {
 				if (pane() == p) {
 					updateStatus();
 					refreshOverlays(p);
+					int curLn = p.ed.curLine();
+					if (curLn != lastBreadcrumbLine) {
+						lastBreadcrumbLine = curLn;
+						refreshBreadcrumb();
+					}
 				}
 			}
 
@@ -2091,6 +2239,7 @@ final class VCodeApp {
 					updateStatus();
 					refreshOverlays(p);
 				}
+				if (p.minimap != null) p.minimap.invalidate();
 			}
 
 			@Override
@@ -2125,9 +2274,9 @@ final class VCodeApp {
 		}
 		int[] rect = p.ed.caretRectIn(splitWrap != null && splitWrap.getParent() instanceof View ? (View) splitWrap.getParent() : null);
 		Lang docLang = Lang.forFile(p.doc.file.getName());
-		Complete.ParamHint hint = Complete.hintFor(docLang, p.ed.getText(), p.ed.getSelectionStart());
+		Complete.ParamHint hint = prefs.paramHints ? Complete.hintFor(docLang, p.ed.getText(), p.ed.getSelectionStart()) : null;
 		overlays.updateHint(hint, rect);
-		overlays.updateQuickFix(p.ed.issueOnCaretLine(), rect);
+		overlays.updateQuickFix(prefs.quickFixBulb ? p.ed.issueOnCaretLine() : null, rect);
 	}
 
 	private void showSuggestions(ArrayList<Complete.Item> items, final int prefixLen) {
@@ -2136,9 +2285,10 @@ final class VCodeApp {
 		suggestRow.removeAllViews();
 		if (overlays != null) {
 			Pane p = pane();
-			int[] rect = (!(explorerOpen && !dockedExplorer) && p != null && p.doc != null && splitWrap != null && splitWrap.getParent() instanceof View)
+			int[] rect = (prefs.floatingSuggest && !(explorerOpen && !dockedExplorer) && p != null && p.doc != null
+					&& splitWrap != null && splitWrap.getParent() instanceof View)
 					? p.ed.caretRectIn((View) splitWrap.getParent()) : null;
-			overlays.updateAutocomplete(items, prefixLen, rect);
+			overlays.updateAutocomplete(prefs.floatingSuggest ? items : new ArrayList<Complete.Item>(), prefixLen, rect);
 		}
 		if (items.isEmpty()) {
 			updateKeyBar();
@@ -2228,9 +2378,34 @@ final class VCodeApp {
 		keyRow.removeAllViews();
 		String[] ks = {"{", "}", "[", "]", "(", ")", ";", "<", ">", "\"", "'", "=", "/", ".", ":", ",", "!", "$", "#", "_", "-", "+", "*", "&", "|", "\\", "?", "%", "~", "`", "@", "^"};
 		addKey(key("Tab", v -> pane().ed.insert("\t")));
+		TextView sugBtn = key("✦", v -> {
+			Pane cp = pane();
+			if (cp != null && cp.ed != null) cp.ed.triggerSuggestNow();
+		});
+		sugBtn.setTextColor(th.accent);
+		sugBtn.setContentDescription("Trigger autocomplete suggestions");
+		addKey(sugBtn);
 		addKey(iconKey(Ic.UNDO, v -> pane().ed.undo()));
 		addKey(iconKey(Ic.REDO, v -> pane().ed.redo()));
 		addKey(iconKey(Ic.SAVE, v -> saveAll(true)));
+		TextView mcDown = key("+↓", v -> ed(e -> e.addCursor(1)));
+		mcDown.setContentDescription("Add cursor below");
+		addKey(mcDown);
+		TextView mcUp = key("+↑", v -> ed(e -> e.addCursor(-1)));
+		mcUp.setContentDescription("Add cursor above");
+		addKey(mcUp);
+		TextView mcNext = key("Next", v -> ed(e -> e.selectNextOccurrence()));
+		mcNext.setContentDescription("Select next occurrence");
+		addKey(mcNext);
+		TextView mcClear = key("1×", v -> ed(e -> e.clearCursors()));
+		mcClear.setContentDescription("Clear extra cursors");
+		addKey(mcClear);
+		TextView dupKey = key("Dup", v -> ed(e -> e.duplicateLine()));
+		dupKey.setContentDescription("Duplicate line");
+		addKey(dupKey);
+		TextView cmtKey = key("//", v -> ed(e -> e.toggleComment()));
+		cmtKey.setContentDescription("Toggle comment");
+		addKey(cmtKey);
 		for (final String k : ks) addKey(key(k, v -> pane().ed.insert(k)));
 		addKey(repeatKey("←", -1, 0));
 		addKey(repeatKey("→", 1, 0));
@@ -2294,10 +2469,15 @@ final class VCodeApp {
 			boolean other = !cur && panes[0] != null && panes[1] != null && (panes[0].doc == d || panes[1].doc == d);
 			LinearLayout outer = new LinearLayout(act);
 			outer.setOrientation(LinearLayout.VERTICAL);
-			outer.setBackgroundColor(cur ? th.bg : th.bar);
-			View line = new View(act);
-			line.setBackgroundColor(cur ? th.accent : Color.TRANSPARENT);
-			outer.addView(line, new LinearLayout.LayoutParams(-1, dp(2)));
+			GradientDrawable pillBg = new GradientDrawable();
+			pillBg.setColor(cur ? th.surface : VTheme.blend(th.bg, th.bar, 0.55f));
+			pillBg.setCornerRadius(dp(9));
+			pillBg.setStroke(Math.max(1, dp(1)), cur ? th.accent : th.border);
+			outer.setBackground(pillBg);
+			LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-2, -2);
+			olp.rightMargin = dp(6);
+			outer.setLayoutParams(olp);
+
 			LinearLayout t = new LinearLayout(act);
 			t.setGravity(Gravity.CENTER_VERTICAL);
 			t.setMinimumWidth(dp(84));
@@ -2305,22 +2485,23 @@ final class VCodeApp {
 			bd.setTypeface(Typeface.DEFAULT_BOLD);
 			bd.setPadding(dp(10), 0, dp(5), 0);
 			t.addView(bd);
-			TextView n = tv(d.name(), 13, cur ? th.fg : (other ? th.fg : th.muted));
+			TextView n = tv(d.name(), 12, cur ? th.fg : (other ? th.fg : th.muted));
+			if (cur) n.setTypeface(Typeface.DEFAULT_BOLD);
 			n.setSingleLine(true);
-			n.setPadding(0, dp(9), dp(4), dp(9));
+			n.setPadding(0, dp(7), dp(4), dp(7));
 			t.addView(n);
 			FrameLayout xbox = new FrameLayout(act);
 			if (d.dirty) {
-				TextView dot = tv("●", 12, th.accent);
+				TextView dot = tv("●", 11, th.accent2);
 				dot.setGravity(Gravity.CENTER);
-				xbox.addView(dot, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
+				xbox.addView(dot, new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER));
 			} else {
-				ImageView x = iconView(Ic.CLOSE, 14, th.muted);
-				x.setLayoutParams(new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
+				ImageView x = iconView(Ic.CLOSE, 13, th.muted);
+				x.setLayoutParams(new FrameLayout.LayoutParams(dp(13), dp(13), Gravity.CENTER));
 				xbox.addView(x);
 			}
 			xbox.setOnClickListener(v -> closeDoc(d));
-			t.addView(xbox, new LinearLayout.LayoutParams(dp(30), dp(30)));
+			t.addView(xbox, new LinearLayout.LayoutParams(dp(28), dp(28)));
 			t.setOnClickListener(v -> showDoc(d));
 			t.setOnLongClickListener(v -> {
 				tabMenu(d);
@@ -2445,16 +2626,51 @@ final class VCodeApp {
 		else go.run();
 	}
 
+	private static String trimTrailingSpaces(String s) {
+		if (s == null || s.length() == 0) return "";
+		String[] lines = s.split("\n", -1);
+		StringBuilder sb = new StringBuilder(s.length());
+		for (int i = 0; i < lines.length; i++) {
+			String line = lines[i];
+			int end = line.length();
+			while (end > 0) {
+				char c = line.charAt(end - 1);
+				if (c == ' ' || c == '\t') end--;
+				else break;
+			}
+			sb.append(line, 0, end);
+			if (i < lines.length - 1) sb.append('\n');
+		}
+		return sb.toString();
+	}
+
 	private void saveDoc(Doc d) {
+		saveDoc(d, true);
+	}
+
+	private void saveDoc(Doc d, boolean allowTrim) {
 		for (Pane p : panes) if (p != null && p.doc == d) d.text = p.ed.fullText();
+		if (allowTrim && prefs.trimTrailing) {
+			String trimmed = trimTrailingSpaces(d.text);
+			if (!trimmed.equals(d.text)) {
+				d.text = trimmed;
+				d.selS = Math.min(d.selS, trimmed.length());
+				d.selE = Math.min(d.selE, trimmed.length());
+				for (Pane p : panes) if (p != null && p.doc == d) p.ed.load(d);
+			}
+		}
 		if (Fs.write(d.file, d.text)) d.dirty = false;
 		else toast("Save failed: " + d.name());
 	}
 
 	private void saveAll(boolean msg) {
+		saveAll(msg, true);
+	}
+
+	private void saveAll(boolean msg, boolean allowTrim) {
 		boolean any = false;
 		for (Doc d : docs) if (d.dirty) {
-			saveDoc(d);
+			saveDoc(d, allowTrim);
 			any = true;
 		}
 		if (screen == 1) {
@@ -2810,6 +3026,7 @@ final class VCodeApp {
 					saveAll(false);
 					buildSheet();
 				})
+				.action(Ic.TERMINAL, "HTML / CSS \u2192 APK", "Convert web project into a standalone Android WebView APK", false, this::openWebToApk)
 				.action(Ic.HISTORY, "Version control", "Local commits, diffs, branches, and restore", false, this::openGitSheet)
 				.action(Ic.HISTORY, "File history & diff", "Commit snapshots & restore for active file", false, () -> {
 					Pane p = pane();
@@ -2823,8 +3040,13 @@ final class VCodeApp {
 				.action(Ic.SPARK, "Code cleanup & imports", "Analyze unused imports and dead code with 1-tap cleanup", false, this::openCodeCleanup)
 				.action(Ic.COMMAND, "Format document", "Smart indentation for Java, Kotlin, XML & JSON", false, this::formatDocument)
 				.action(Ic.SPARK, "AI Studio & Helpers", "Inline actions, task planner, regex tester & snippet creator", false, this::openAiActions)
+				.action(Ic.PLUG, "MCP Studio (" + McpManager.enabledCount(act) + " active)", "Add HTTP/SSE links, mcpServers JSON, sync & run MCP tools", false, this::openMcpHub)
 				.action(Ic.PLAY, "Run Console (Java/Kotlin/JS)", "Instant on-device compile/runtime, stdin & stdout history", false, this::runConsoleActive)
-				.action(Ic.DESKTOP, (splitPreview != null && splitPreview.isShowing()) ? "Close split web preview" : "Split web preview", "Side-by-side auto-reloading HTML/CSS/JS preview", false, this::toggleSplitPreview)
+				.action(Ic.PLAY, "Unit Test Runner (@Test)", "Run Java & Kotlin unit tests on device with live report", false, this::openUnitTestRunner)
+				.action(Ic.DESKTOP, "Compose UI Preview", "Interactive @Composable preview & property inspector", false, this::openComposePreview)
+				.action(Ic.DESKTOP, (splitPreview != null && splitPreview.isShowing()) ? "Close split web preview" : "Split web preview", "Side-by-side auto-reloading HTML/CSS/JS preview & Inspect", false, this::toggleSplitPreview)
+				.action(Ic.SPLIT, "Diff & Compare Files", "Split-pane comparison across files, saved disk & Git HEAD", false, this::openDiffViewer)
+				.action(Ic.GRID, "Strings & Translations", "Multi-language values/strings.xml matrix & missing key finder", false, this::openStringsEditor)
 				.action(Ic.GRID, "Asset & Drawable Browser", "Preview drawables/SVGs, create Vector XML & import images", false, this::openAssetBrowser)
 				.action(Ic.BOX, "JSON & SQLite Viewer", "Inspect JSON key trees and SQLite tables/rows", false, this::openDataViewer)
 				.action(Ic.TRASH, "Build Cache & Storage Cleaner", "Free device space from build & DEX caches safely", false, this::openStorageCleaner)
@@ -2835,15 +3057,16 @@ final class VCodeApp {
 				.action(Ic.GRID, "Material 3 Theme Studio", "Live palette preview, WCAG contrast & XML/Compose export", false, this::openThemeStudio)
 				.action(Ic.EXTERNAL, "REST API Tester", "Send HTTP requests & copy Kotlin code", false, this::openApiTester)
 				.action(Ic.BOX, "APK Inspector", "Analyze APK size, DEX files, ABIs, resources & entries", false, this::openApkInspector)
+				.action(Ic.HISTORY, "Build Performance Profiler", "Step timing breakdown, bottleneck hints & build history", false, this::openBuildProfiler)
 				.action(Ic.WARN, "Git Safety & .gitignore", "Pre-commit secret scan & 1-tap ignore templates", false, this::openGitGuard)
 				.action(Ic.COMMAND, "Keyboard Shortcuts", "Hardware keyboard shortcut overlay & 1-tap actions", false, this::openShortcutsOverlay)
-				.action(Ic.COMMAND, "Console & Logcat", "Live process logcat and IDE output", false, () -> ConsoleSheetUi.show(act, th, io, prompt -> openAiWithPrompt(prompt, true)))
+				.action(Ic.COMMAND, "Console & Logcat", "Live logcat, crash decoder & jump-to-line", false, this::openConsoleLogcat)
 				.action(Ic.DESKTOP, "Design layout", "Drag-and-drop editor for the open .xml layout", false, () -> openDesigner())
 				.action(Ic.BOX, "Dependencies", "Inspect libraries, add presets & search Maven", false, () -> libraryPicker())
-				.action(Ic.BOX, "Release signing & R8", "Custom keystore signing and code shrinking", false, this::openReleaseConfig)
+				.action(Ic.BOX, "Release signing & R8", "Keystore generator, SHA-256 fingerprints & R8 shrinking", false, this::openReleaseConfig)
 				.action(Ic.BOX, "Build Tools Manager", "Kotlin compiler, Compose plugin, libraries & imports", false, this::openBuildTools)
 				.action(Ic.ZIP, "Import ZIP project", "Open a .zip or .poc project archive", false, this::pickZip)
-				.action(Ic.ZIP, "Export project as ZIP", "Standard .zip backup without build caches", false, () -> exportZip(project))
+				.action(Ic.ZIP, "Export ZIP / Push to GitHub", "Clean source ZIP export or direct GitHub push", false, () -> exportZip(project))
 				.action(Ic.GEAR, "Settings", "Theme, font and editor options", false, () -> settingsDialog())
 				.divider()
 				.action(Ic.CLOSE, "Close project", "Back to the home screen", true, () -> closeProject())
@@ -3073,6 +3296,54 @@ final class VCodeApp {
 		ConsoleRunner.runInSheet(act, th, project, p.doc.file, this::openBuildTools);
 	}
 
+	private void openComposePreview() {
+		if (project == null) return;
+		Pane p = pane();
+		if (p == null || p.doc == null || !p.doc.name().toLowerCase(Locale.ROOT).endsWith(".kt")) {
+			toast("Open a Kotlin (.kt) file with @Composable functions");
+			return;
+		}
+		final Pane targetPane = p;
+		ComposePreviewUi.show(act, th, targetPane.doc.name(), targetPane.ed.getText().toString(), updatedKt -> {
+			targetPane.ed.setText(updatedKt);
+			saveAll(false);
+		});
+	}
+
+	private void openStringsEditor() {
+		if (project == null) return;
+		StringsEditorUi.show(act, th, project, () -> {
+			invalidateCache();
+			refreshExplorer();
+		});
+	}
+
+	private void openDiffViewer() {
+		if (project == null) return;
+		final Pane p = pane();
+		File activeF = p != null && p.doc != null ? p.doc.file : null;
+		String activeTxt = p != null && p.ed != null ? p.ed.getText().toString() : "";
+		DiffViewerUi.show(act, th, project, activeF, activeTxt, newText -> {
+			if (p != null && p.ed != null) {
+				p.ed.setText(newText);
+				saveAll(false);
+			}
+		});
+	}
+
+	private void openUnitTestRunner() {
+		if (project == null) return;
+		saveAll(false);
+		Pane p = pane();
+		UnitTestRunnerUi.show(act, th, project, p != null && p.doc != null ? p.doc.file : null);
+	}
+
+	private void openBuildProfiler() {
+		GitHubBuild.State st = GitHubBuild.snapshot();
+		BuildProfilerUi.show(act, th, st.tasks, st.phase == GitHubBuild.DONE,
+				project != null ? project.getName() : "Build");
+	}
+
 	private boolean isWideWorkspace() {
 		android.util.DisplayMetrics dm = act.getResources().getDisplayMetrics();
 		float widthDp = dm.widthPixels / Math.max(1f, dm.density);
@@ -3159,7 +3430,35 @@ final class VCodeApp {
 			});
 			breadcrumbRow.addView(segTv);
 		}
+		String enclosing = enclosingSymbolLabel(cp.ed.getText().toString(), Lang.forFile(cp.doc.name()), cp.ed.curLine());
+		if (!enclosing.isEmpty()) {
+			breadcrumbRow.addView(tv(" › ", 12, th.muted));
+			TextView symTv = tv("◈ " + enclosing, 12, th.accent);
+			symTv.setTypeface(Typeface.DEFAULT_BOLD);
+			symTv.setPadding(dp(8), dp(4), dp(8), dp(4));
+			symTv.setBackground(rounded((th.accent & 0x00FFFFFF) | 0x1E000000, 8));
+			symTv.setOnClickListener(v -> openOutline());
+			breadcrumbRow.addView(symTv);
+		}
 		breadcrumbBar.post(() -> breadcrumbBar.fullScroll(View.FOCUS_RIGHT));
+	}
+
+	private String enclosingSymbolLabel(String text, Lang lang, int curLine1) {
+		if (text == null || text.isEmpty()) return "";
+		List<CodeOutline.Symbol> syms = CodeOutline.extract(text, lang);
+		String typeName = "";
+		String memberName = "";
+		for (CodeOutline.Symbol s : syms) {
+			if (s.line > curLine1) break;
+			if (s.kind == CodeOutline.KIND_TYPE) {
+				typeName = s.name;
+				memberName = "";
+			} else if (s.kind == CodeOutline.KIND_FUNC) {
+				memberName = s.name;
+			}
+		}
+		if (!typeName.isEmpty() && !memberName.isEmpty()) return typeName + " · " + memberName;
+		return !memberName.isEmpty() ? memberName : typeName;
 	}
 
 	private LinearLayout buildInlineFindBar() {
@@ -3756,7 +4055,15 @@ final class VCodeApp {
 
 	private void applyPrefsToEditors() {
 		prefs.save();
-		for (Pane p : panes) if (p != null) p.ed.apply(prefs);
+		for (Pane p : panes) {
+			if (p != null) {
+				p.ed.apply(prefs);
+				if (p.minimap != null) {
+					p.minimap.setTheme(th);
+					p.minimap.setVisibility(prefs.showMinimap && p.doc != null ? View.VISIBLE : View.GONE);
+				}
+			}
+		}
 		updateStatus();
 	}
 
@@ -3860,7 +4167,7 @@ final class VCodeApp {
 			if (p != null && p.doc != null) openFileHistory(p.doc.file);
 			else toast("Open a file first");
 		}));
-		c.add(new Cmd("View", "Console & Logcat", "", () -> ConsoleSheetUi.show(act, th, io, prompt -> openAiWithPrompt(prompt, true))));
+		c.add(new Cmd("View", "Console, Logcat & Crash Decoder", "", this::openConsoleLogcat));
 
 		c.add(new Cmd("View", "Toggle explorer", "Ctrl+B", () -> toggleExplorer()));
 		c.add(new Cmd("View", "Toggle split editor", "", () -> toggleSplit()));
@@ -3880,8 +4187,14 @@ final class VCodeApp {
 		c.add(new Cmd("Search", "TODO & FIXME Tracker", "", this::openTodoTracker));
 		c.add(new Cmd("Git", "Pre-commit Secret Scan & .gitignore", "", this::openGitGuard));
 		c.add(new Cmd("Build", "Run Java / Kotlin / JS console snippet", "Ctrl+Enter", this::runConsoleActive));
+		c.add(new Cmd("Build", "Run unit tests (@Test)", "", this::openUnitTestRunner));
+		c.add(new Cmd("View", "Compose UI Preview & Property Inspector", "", this::openComposePreview));
 		c.add(new Cmd("View", "Preview Android XML layout (split)", "Ctrl+Enter", () -> toggleXml()));
+		c.add(new Cmd("Tools", "Strings & Translations Editor", "", this::openStringsEditor));
+		c.add(new Cmd("Tools", "Diff & Compare Files", "", this::openDiffViewer));
+		c.add(new Cmd("Build", "Build Performance Profiler", "", this::openBuildProfiler));
 		c.add(new Cmd("Build", "Build APK", "", () -> { saveAll(false); buildSheet(); }));
+		c.add(new Cmd("Build", "Convert HTML / CSS project to Android APK", "", this::openWebToApk));
 		c.add(new Cmd("Build", "Dependency Manager", "", this::libraryPicker));
 		c.add(new Cmd("Build", "Release signing & R8", "", this::openReleaseConfig));
 		c.add(new Cmd("Build", "Build Tools Manager", "", this::openBuildTools));
@@ -3920,6 +4233,7 @@ final class VCodeApp {
 			c.add(new Cmd("Theme", VTheme.ALL[i].name, "", () -> setTheme(idx)));
 		}
 		c.add(new Cmd("AI", "Open assistant", "", () -> aiPanel()));
+		c.add(new Cmd("AI", "MCP Studio (add HTTP/SSE links & JSON configs)", "", this::openMcpHub));
 		c.add(new Cmd("AI", "Assistant settings (provider, key, model)", "", () -> aiSettings()));
 		c.add(new Cmd("AI", "New chat", "", () -> {
 			agent = null;
@@ -3956,17 +4270,21 @@ final class VCodeApp {
 			d = new Dialog(act, th.light ? android.R.style.Theme_DeviceDefault_Light_Dialog_NoActionBar : android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
 			LinearLayout c = new LinearLayout(act);
 			c.setOrientation(LinearLayout.VERTICAL);
-			c.setBackground(rounded(th.bar, 16));
+			GradientDrawable cardBg = new GradientDrawable();
+			cardBg.setColor(th.bar);
+			cardBg.setCornerRadius(dp(16));
+			cardBg.setStroke(Math.max(1, dp(1)), th.border);
+			c.setBackground(cardBg);
 
 			LinearLayout top = new LinearLayout(act);
 			top.setGravity(Gravity.CENTER_VERTICAL);
 			top.setPadding(dp(14), dp(6), dp(6), dp(2));
-			top.addView(iconView(Ic.SEARCH, 20, th.muted));
+			top.addView(iconView(Ic.SEARCH, 20, th.accent));
 			in = new EditText(act);
-			in.setHint("Go to file…   > commands   : line   ? text");
+			in.setHint("Files…  > cmd  @ mcp  : line  ? text");
 			in.setHintTextColor(th.muted);
 			in.setTextColor(th.fg);
-			in.setTextSize(16);
+			in.setTextSize(15);
 			in.setSingleLine(true);
 			in.setBackground(null);
 			in.setPadding(dp(10), dp(12), dp(6), dp(12));
@@ -3980,7 +4298,7 @@ final class VCodeApp {
 			hs.setHorizontalScrollBarEnabled(false);
 			LinearLayout chips = new LinearLayout(act);
 			chips.setPadding(dp(12), 0, dp(12), dp(8));
-			String[][] cs = {{"Files", ""}, {"> Commands", ">"}, {": Line", ":"}, {"? Text", "?"}};
+			String[][] cs = {{"Files", ""}, {"> Commands", ">"}, {"@ MCP", "@"}, {": Line", ":"}, {"? Text", "?"}};
 			for (final String[] x : cs) {
 				TextView ch = chip(x[0], false, v -> {
 					in.setText(x[1]);
@@ -4097,11 +4415,32 @@ final class VCodeApp {
 			String raw = in.getText().toString();
 			items.clear();
 			if (raw.startsWith(">") || raw.startsWith("/")) modeCommands(raw.substring(1).trim());
+			else if (raw.startsWith("@")) modeMcp(raw.substring(1).trim());
 			else if (raw.startsWith(":")) modeLine(raw.substring(1).trim());
 			else if (raw.startsWith("?") || raw.startsWith("%")) modeText(raw.substring(1));
 			else modeFiles(raw.trim());
 			ad.notifyDataSetChanged();
 			lv.setSelection(0);
+		}
+
+		void modeMcp(String q) {
+			List<McpManager.AgentToolBinding> tools = McpManager.activeAgentTools(act);
+			if (tools.isEmpty()) {
+				items.add(OItem.info("No live MCP tools connected yet. Open MCP Studio to add servers."));
+				addCmd(new Cmd("MCP", "Open MCP Studio", "", () -> openMcpHub()));
+				return;
+			}
+			String ql = q.toLowerCase(Locale.ROOT);
+			int shown = 0;
+			for (final McpManager.AgentToolBinding b : tools) {
+				String title = b.server.name + " · " + b.tool.name;
+				String desc = b.tool.description == null ? "" : b.tool.description;
+				if (!ql.isEmpty() && !title.toLowerCase(Locale.ROOT).contains(ql) && !desc.toLowerCase(Locale.ROOT).contains(ql)) continue;
+				if (shown == 0) items.add(OItem.head("Live MCP Tools"));
+				addCmd(new Cmd(b.server.name, b.tool.name, "Run", () -> runMcpToolSheet(b)));
+				shown++;
+			}
+			if (shown == 0) items.add(OItem.info("No MCP tools match \"" + q + "\""));
 		}
 
 		void addCmd(Cmd c) {
@@ -4457,6 +4796,20 @@ final class VCodeApp {
 				pv.setEllipsize(TextUtils.TruncateAt.END);
 				col.addView(pv);
 
+				String rTxt = repl.getText().toString();
+				if (rTxt.length() > 0 && qTxt.length() > 0) {
+					try {
+						Pattern rp = Fs.pattern(qTxt, rx.isSelected(), cs.isSelected(), wd.isSelected());
+						String afterLine = Fs.previewReplacement(h.preview == null ? "" : h.preview, rp, rTxt, rx.isSelected());
+						TextView rpView = tv("→ " + afterLine, 12, th.accent);
+						rpView.setTypeface(Typeface.MONOSPACE);
+						rpView.setSingleLine(true);
+						rpView.setEllipsize(TextUtils.TruncateAt.END);
+						col.addView(rpView);
+					} catch (Exception ignored) {
+					}
+				}
+
 				TextView sub = tv(Fs.rel(project, h.file) + ":" + (h.line + 1) + ":" + (h.col + 1), 11, th.muted);
 				sub.setSingleLine(true);
 				sub.setEllipsize(TextUtils.TruncateAt.START);
@@ -4550,9 +4903,29 @@ final class VCodeApp {
 		};
 		find.addTextChangedListener(tw);
 		fileFilter.addTextChangedListener(tw);
+		repl.addTextChangedListener(new TextWatcher() {
+			public void beforeTextChanged(CharSequence s, int a, int b, int e) {}
+			public void onTextChanged(CharSequence s, int a, int b, int e) { ad.notifyDataSetChanged(); }
+			public void afterTextChanged(Editable e) {}
+		});
+		final java.util.HashMap<File, String> undoSnapshot = new java.util.HashMap<File, String>();
 		LinearLayout btns = new LinearLayout(act);
 		btns.setGravity(Gravity.END);
 		btns.setPadding(dp(8), 0, dp(8), dp(4));
+		final TextView undoReplBtn = textBtn("Undo replace", false, v -> {
+			if (undoSnapshot.isEmpty()) return;
+			ArrayList<File> restored = new ArrayList<File>(undoSnapshot.keySet());
+			for (java.util.Map.Entry<File, String> en : undoSnapshot.entrySet()) {
+				Fs.write(en.getKey(), en.getValue());
+			}
+			undoSnapshot.clear();
+			v.setVisibility(View.GONE);
+			reloadDocsFromDisk(restored);
+			toast("Restored " + restored.size() + " file(s)");
+			run[0].run();
+		});
+		undoReplBtn.setVisibility(View.GONE);
+		btns.addView(undoReplBtn);
 		btns.addView(textBtn("Replace all", true, v -> {
 			if (hits.isEmpty()) {
 				toast("Nothing to replace");
@@ -4570,6 +4943,8 @@ final class VCodeApp {
 			final boolean isRx = rx.isSelected();
 			confirm("Replace " + hits.size() + " matches in " + files.size() + " files?", "Replace", () -> {
 				saveAll(false);
+				undoSnapshot.clear();
+				for (File f : files) undoSnapshot.put(f, Fs.read(f));
 				io.execute(() -> {
 					int n = 0;
 					for (File f : files) n += Fs.replaceInFile(f, p, rep, isRx);
@@ -4577,6 +4952,7 @@ final class VCodeApp {
 					main.post(() -> {
 						if (destroyed) return;
 						reloadDocsFromDisk(files);
+						undoReplBtn.setVisibility(total > 0 ? View.VISIBLE : View.GONE);
 						toast("Replaced " + total);
 						run[0].run();
 					});
@@ -4630,6 +5006,11 @@ final class VCodeApp {
 			toggleXml();
 			return;
 		}
+		if (xp != null && xp.doc != null && xp.doc.name().toLowerCase(Locale.ROOT).endsWith(".kt")
+				&& ComposePreviewUi.hasComposable(xp.ed.getText().toString())) {
+			openComposePreview();
+			return;
+		}
 		if (!GitHubBuild.isGradleProject(project) && xp != null && xp.doc != null && ConsoleRunner.isRunnableConsoleFile(xp.doc.file)) {
 			saveAll(false);
 			ConsoleRunner.runInSheet(act, th, project, xp.doc.file, this::openBuildTools);
@@ -4650,14 +5031,16 @@ final class VCodeApp {
 		full = new PreviewView(act, th);
 		LinearLayout c = new LinearLayout(act);
 		c.setOrientation(LinearLayout.VERTICAL);
-		final TextView con = chip("Console", false, null), vp = chip("Mobile", false, null);
+		final TextView con = chip("Console", false, null), vp = chip("Mobile", false, null), insp = chip("Inspect", false, null);
 		con.setOnClickListener(v -> full.toggleConsole());
 		vp.setOnClickListener(v -> vp.setText(full.toggleDesktop() ? "Desktop" : "Mobile"));
+		insp.setOnClickListener(v -> full.toggleInspector(PreviewView.TAB_DOM));
 		LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, -2);
 		cl.rightMargin = dp(6);
 		con.setLayoutParams(cl);
 		vp.setLayoutParams(cl);
-		c.addView(topBar(f.getName(), "Preview", iconBtn(Ic.REFRESH, v -> full.reload()), vp, con, iconBtn(Ic.CLOSE, v -> closePreview())));
+		insp.setLayoutParams(cl);
+		c.addView(topBar(f.getName(), "Preview", iconBtn(Ic.REFRESH, v -> full.reload()), vp, insp, con, iconBtn(Ic.CLOSE, v -> closePreview())));
 		c.addView(divider());
 		full.setOnErrors(() -> {
 			con.setText(full.errorCount() > 0 ? "Console · " + full.errorCount() : "Console");
@@ -4677,6 +5060,13 @@ final class VCodeApp {
 	}
 
 	// ------------------------------------------------------------------ settings
+
+	private HorizontalScrollView hseg(final String[] opts, int sel, final IntCb cb) {
+		HorizontalScrollView hs = new HorizontalScrollView(act);
+		hs.setHorizontalScrollBarEnabled(false);
+		hs.addView(segmented(opts, sel, cb));
+		return hs;
+	}
 
 	private LinearLayout segmented(final String[] opts, int sel, final IntCb cb) {
 		final LinearLayout row = new LinearLayout(act);
@@ -4700,20 +5090,125 @@ final class VCodeApp {
 		b.setText(label);
 		b.setTextColor(th.fg);
 		b.setTextSize(14);
+		b.setMinimumHeight(dp(44));
 		b.setChecked(on);
 		if (Build.VERSION.SDK_INT >= 21) b.setButtonTintList(ColorStateList.valueOf(th.accent));
-		b.setPadding(dp(6), dp(4), 0, dp(4));
+		b.setPadding(dp(8), dp(6), dp(4), dp(6));
 		return b;
 	}
 
+	private static long clearKotlinDexCacheDirs(Context ctx) {
+		BuildToolsPaths paths = BuildToolsPaths.from(ctx);
+		if (paths.extractedDir == null || !paths.extractedDir.isDirectory()) return 0;
+		File[] children = paths.extractedDir.listFiles();
+		if (children == null) return 0;
+		long freed = 0;
+		for (File child : children) {
+			if (child.getName().startsWith("kotlinc-dex-")) {
+				freed += BuildToolsPaths.dirSize(child);
+				deleteDirTree(child);
+			}
+		}
+		return freed;
+	}
+
+	private static long kotlinDexCacheBytes(Context ctx) {
+		BuildToolsPaths paths = BuildToolsPaths.from(ctx);
+		if (paths.extractedDir == null || !paths.extractedDir.isDirectory()) return 0;
+		File[] children = paths.extractedDir.listFiles();
+		if (children == null) return 0;
+		long bytes = 0;
+		for (File child : children) {
+			if (child.getName().startsWith("kotlinc-dex-")) bytes += BuildToolsPaths.dirSize(child);
+		}
+		return bytes;
+	}
+
+	private static void deleteDirTree(File f) {
+		if (f == null || !f.exists()) return;
+		File[] cs = f.listFiles();
+		if (cs != null) for (File c : cs) deleteDirTree(c);
+		f.delete();
+	}
+
+	private static int indexOfString(String[] arr, String val, int defIdx) {
+		if (val == null) return defIdx;
+		for (int i = 0; i < arr.length; i++) if (arr[i].equals(val)) return i;
+		return defIdx;
+	}
+
+	private static int indexOfInt(int[] arr, int val, int defIdx) {
+		for (int i = 0; i < arr.length; i++) if (arr[i] == val) return i;
+		return defIdx;
+	}
+
 	private void settingsDialog() {
-		ScrollView sv = new ScrollView(act);
 		LinearLayout c = new LinearLayout(act);
 		c.setOrientation(LinearLayout.VERTICAL);
-		sv.addView(c);
 
-		c.addView(sectionLabel("Theme"));
 		final int[] themeSel = {prefs.theme};
+		final int[] fam = {prefs.fontFamily};
+		final int[] densitySel = {prefs.uiDensity};
+		final int[] lsSel = {prefs.lineSpacingIdx};
+		final int[] tab = {prefs.tabSize == 2 ? 0 : prefs.tabSize == 8 ? 2 : 1};
+		final int[] jvmSel = {indexOfString(VPrefs.JVM_TARGETS, prefs.kotlinJvmTarget, 0)};
+		final int[] delaySel = {indexOfInt(VPrefs.AUTOSAVE_DELAYS, prefs.autoSaveDelayMs, 1)};
+
+		// Live theme & typography preview card
+		c.addView(sectionLabel("Live theme & font preview"));
+		final LinearLayout previewCard = new LinearLayout(act);
+		previewCard.setOrientation(LinearLayout.VERTICAL);
+		previewCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+		final TextView previewBadge = tv("", 11, th.muted);
+		previewBadge.setTypeface(Typeface.DEFAULT_BOLD);
+		previewBadge.setPadding(0, 0, 0, dp(6));
+		final TextView previewCode = tv("", Math.max(10, prefs.fontSize), th.fg);
+		previewCard.addView(previewBadge);
+		previewCard.addView(previewCode);
+		LinearLayout.LayoutParams pvp = new LinearLayout.LayoutParams(-1, -2);
+		pvp.bottomMargin = dp(6);
+		c.addView(previewCard, pvp);
+
+		final CheckBox rb = sw("Rainbow bracket colors", prefs.rainbowBrackets);
+
+		final Runnable refreshPreview = () -> {
+			VTheme pt = VTheme.get(themeSel[0]);
+			previewCard.setBackground(previewBg(pt));
+			previewBadge.setText(pt.name + "  ·  " + VPrefs.FONTS[fam[0]] + "  ·  " + VPrefs.LINE_SPACINGS[lsSel[0]] + "x");
+			previewBadge.setTextColor(pt.muted);
+			SpannableStringBuilder sb = new SpannableStringBuilder();
+			String[] tokens = {
+					"@Composable ", "fun ", "PocketCard", "(", "name", ": String", ") {\n",
+					"    val ", "ok ", "= ", "name.trim()\n",
+					"    // Pocket IDE preview\n",
+					"}"
+			};
+			int[] tokCols = {
+					pt.syn[Tok.ANN], pt.syn[Tok.KW], pt.syn[Tok.FUNC],
+					rb.isChecked() ? pt.accent : pt.fg, pt.fg, pt.syn[Tok.TYPE],
+					rb.isChecked() ? pt.warn : pt.fg,
+					pt.syn[Tok.KW], pt.fg, pt.fg, pt.syn[Tok.STR],
+					pt.syn[Tok.COM],
+					rb.isChecked() ? pt.warn : pt.fg
+			};
+			for (int i = 0; i < tokens.length; i++) {
+				int st = sb.length();
+				sb.append(tokens[i]);
+				sb.setSpan(new ForegroundColorSpan(tokCols[i]), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+			}
+			previewCode.setText(sb);
+			Typeface tf;
+			switch (fam[0]) {
+				case 1: tf = Typeface.create("serif-monospace", Typeface.NORMAL); break;
+				case 2: tf = Typeface.create("sans-serif-monospace", Typeface.NORMAL); break;
+				case 3: tf = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); break;
+				default: tf = Typeface.MONOSPACE;
+			}
+			previewCode.setTypeface(tf);
+			previewCode.setLineSpacing(0f, VPrefs.LINE_SPACINGS[lsSel[0]]);
+		};
+
+		c.addView(sectionLabel("Theme & interface"));
 		final ArrayList<LinearLayout> cards = new ArrayList<LinearLayout>();
 		HorizontalScrollView ths = new HorizontalScrollView(act);
 		ths.setHorizontalScrollBarEnabled(false);
@@ -4723,6 +5218,7 @@ final class VCodeApp {
 			VTheme t = VTheme.ALL[i];
 			LinearLayout card = new LinearLayout(act);
 			card.setOrientation(LinearLayout.VERTICAL);
+			card.setMinimumHeight(dp(48));
 			card.setPadding(dp(8), dp(8), dp(8), dp(6));
 			LinearLayout prev = new LinearLayout(act);
 			prev.setOrientation(LinearLayout.VERTICAL);
@@ -4746,6 +5242,7 @@ final class VCodeApp {
 			card.setOnClickListener(v -> {
 				themeSel[0] = idx;
 				for (int k = 0; k < cards.size(); k++) cards.get(k).setBackground(rounded(k == idx ? ((th.accent & 0x00FFFFFF) | 0x44000000) : Color.TRANSPARENT, 12));
+				refreshPreview.run();
 			});
 			cards.add(card);
 			trow.addView(card);
@@ -4754,13 +5251,17 @@ final class VCodeApp {
 		ths.addView(trow);
 		c.addView(ths);
 
-		c.addView(sectionLabel("Editor font"));
-		final int[] fam = {prefs.fontFamily};
-		HorizontalScrollView fh = new HorizontalScrollView(act);
-		fh.setHorizontalScrollBarEnabled(false);
-		fh.addView(segmented(VPrefs.FONTS, prefs.fontFamily, i -> fam[0] = i));
-		c.addView(fh);
-		final TextView sizeL = tv("Size: " + prefs.fontSize + "sp", 13, th.muted);
+		TextView densLabel = tv("UI density", 13, th.muted);
+		densLabel.setPadding(0, dp(10), 0, dp(4));
+		c.addView(densLabel);
+		c.addView(hseg(VPrefs.DENSITIES, densitySel[0], i -> densitySel[0] = i));
+
+		c.addView(sectionLabel("Typography & indent"));
+		c.addView(hseg(VPrefs.FONTS, prefs.fontFamily, i -> {
+			fam[0] = i;
+			refreshPreview.run();
+		}));
+		final TextView sizeL = tv("Font size: " + prefs.fontSize + "sp", 13, th.muted);
 		sizeL.setPadding(0, dp(10), 0, dp(2));
 		c.addView(sizeL);
 		final SeekBar size = new SeekBar(act);
@@ -4772,7 +5273,9 @@ final class VCodeApp {
 		}
 		size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
 			public void onProgressChanged(SeekBar s, int p, boolean u) {
-				sizeL.setText("Size: " + (p + 8) + "sp");
+				int spVal = p + 8;
+				sizeL.setText("Font size: " + spVal + "sp");
+				previewCode.setTextSize(Math.max(10, Math.min(18, spVal)));
 			}
 
 			public void onStartTrackingTouch(SeekBar s) {
@@ -4783,33 +5286,133 @@ final class VCodeApp {
 		});
 		c.addView(size);
 
-		c.addView(sectionLabel("Indent size"));
-		final int[] tab = {prefs.tabSize == 2 ? 0 : prefs.tabSize == 8 ? 2 : 1};
-		c.addView(segmented(new String[]{"2 spaces", "4 spaces", "8 spaces"}, tab[0], i -> tab[0] = i));
+		TextView lsLabel = tv("Line spacing", 13, th.muted);
+		lsLabel.setPadding(0, dp(8), 0, dp(4));
+		c.addView(lsLabel);
+		c.addView(hseg(new String[]{"1.0x Tight", "1.15x Default", "1.3x Relaxed", "1.45x Airy"}, lsSel[0], i -> {
+			lsSel[0] = i;
+			refreshPreview.run();
+		}));
 
-		c.addView(sectionLabel("Editor"));
-		final CheckBox wrap = sw("Word wrap", prefs.wrap), ln = sw("Line numbers", prefs.lineNumbers), ac = sw("Auto-close brackets & quotes", prefs.autoClose),
-				br = sw("Bracket pair colors & matching", prefs.brackets), al = sw("Highlight active line", prefs.activeLine);
-		for (CheckBox b : new CheckBox[]{wrap, ln, ac, br, al}) c.addView(b);
+		TextView tabLabel = tv("Indent width", 13, th.muted);
+		tabLabel.setPadding(0, dp(10), 0, dp(4));
+		c.addView(tabLabel);
+		c.addView(hseg(new String[]{"2 spaces", "4 spaces", "8 spaces"}, tab[0], i -> tab[0] = i));
 
-		c.addView(sectionLabel("Workspace"));
-		final CheckBox as = sw("Auto-save", prefs.autoSave), rs = sw("Reopen last project and tabs", prefs.restoreSession), kr = sw("Show symbol key row", prefs.showKeys);
-		for (CheckBox b : new CheckBox[]{as, rs, kr}) c.addView(b);
+		c.addView(sectionLabel("Editor behavior"));
+		final CheckBox wrap = sw("Word wrap", prefs.wrap),
+				ln = sw("Line numbers", prefs.lineNumbers),
+				al = sw("Highlight active line", prefs.activeLine),
+				br = sw("Bracket pair matching", prefs.brackets),
+				shdr = sw("Sticky scope header while scrolling", prefs.stickyHeader),
+				em = sw("Error scrollbar & gutter marks", prefs.errorMarks),
+				cf = sw("Code folding gutter", prefs.codeFolding),
+				ac = sw("Auto-close brackets & quotes", prefs.autoClose),
+				tt = sw("Trim trailing whitespace on save", prefs.trimTrailing);
+		rb.setOnCheckedChangeListener((v, checked) -> refreshPreview.run());
+		for (CheckBox b : new CheckBox[]{wrap, ln, al, br, rb, shdr, em, cf, ac, tt}) c.addView(b);
 
-		sv.removeAllViews();
-		new Sheet(act, th).title("Settings", "Theme, editor and workspace").add(c).buttons("Cancel", "Apply", () -> {
+		c.addView(sectionLabel("Autocomplete & diagnostics"));
+		final CheckBox asug = sw("Live code autocomplete suggestions", prefs.autoSuggest),
+				fsug = sw("Floating autocomplete popup near cursor", prefs.floatingSuggest),
+				aimp = sw("Auto-import Java & Kotlin classes", prefs.autoImport),
+				phint = sw("Parameter hints & quick docs", prefs.paramHints),
+				qfix = sw("Quick-fix lightbulb on error lines", prefs.quickFixBulb),
+				ldiag = sw("Real-time syntax diagnostics", prefs.liveDiagnostics);
+		for (CheckBox b : new CheckBox[]{asug, fsug, aimp, phint, qfix, ldiag}) c.addView(b);
+
+		c.addView(sectionLabel("Kotlin & compiler engine"));
+		TextView jvmLabel = tv("Kotlin JVM target", 13, th.muted);
+		jvmLabel.setPadding(0, dp(4), 0, dp(4));
+		c.addView(jvmLabel);
+		c.addView(hseg(new String[]{"Auto (Gradle)", "Java 1.8", "Java 11", "Java 17"}, jvmSel[0], i -> jvmSel[0] = i));
+		final CheckBox ksafe = sw("Low-memory safe mode for Kotlin & D8/R8 (recommended)", prefs.kotlinSafeMode);
+		c.addView(ksafe);
+
+		long dexBytes = kotlinDexCacheBytes(act);
+		final LinearLayout cacheCard = new LinearLayout(act);
+		cacheCard.setOrientation(LinearLayout.VERTICAL);
+		cacheCard.setMinimumHeight(dp(48));
+		cacheCard.setBackground(ripple(th.surface, 12));
+		cacheCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+		TextView cacheTitle = tv("Clear Kotlin DEX cache", 14, th.fg);
+		cacheTitle.setTypeface(Typeface.DEFAULT_BOLD);
+		final TextView cacheSub = tv(dexBytes > 0
+				? "Cached ART compiler DEX: " + BuildToolsPaths.formatBytes(dexBytes) + " (tap to rebuild fresh)"
+				: "No cached Kotlin DEX files right now", 12, th.muted);
+		cacheCard.addView(cacheTitle);
+		cacheCard.addView(cacheSub);
+		cacheCard.setOnClickListener(v -> {
+			long freed = clearKotlinDexCacheDirs(act);
+			cacheSub.setText("Cache cleared (" + BuildToolsPaths.formatBytes(freed) + " freed)");
+			toast(freed > 0 ? "Cleared Kotlin DEX cache (" + BuildToolsPaths.formatBytes(freed) + ")" : "Kotlin DEX cache is already empty");
+		});
+		LinearLayout.LayoutParams ccp = new LinearLayout.LayoutParams(-1, -2);
+		ccp.topMargin = dp(6);
+		c.addView(cacheCard, ccp);
+
+		c.addView(sectionLabel("Workspace & session"));
+		final CheckBox as = sw("Auto-save modified files", prefs.autoSave),
+				rs = sw("Reopen last project and tabs", prefs.restoreSession),
+				kr = sw("Show symbol key row", prefs.showKeys),
+				mm = sw("Code outline minimap strip", prefs.showMinimap),
+				kso = sw("Keep screen on while coding", prefs.keepScreenOn);
+		c.addView(as);
+		TextView delayLabel = tv("Auto-save delay", 13, th.muted);
+		delayLabel.setPadding(0, dp(6), 0, dp(4));
+		c.addView(delayLabel);
+		c.addView(hseg(new String[]{"1.0s", "1.5s", "3.0s", "5.0s"}, delaySel[0], i -> delaySel[0] = i));
+		for (CheckBox b : new CheckBox[]{rs, kr, mm, kso}) c.addView(b);
+
+		refreshPreview.run();
+		previewCode.setTextSize(Math.max(10, Math.min(18, prefs.fontSize)));
+
+		final Sheet settingsSheet = new Sheet(act, th).title("Settings", "Theme, editor, autocomplete & compiler");
+
+		TextView resetBtn = chip("Reset all settings to defaults", false, v -> {
+			prefs.resetDefaults();
+			th = prefs.vtheme();
+			applyBars();
+			refreshScreen();
+			settingsSheet.dismiss();
+			toast("Settings reset to Pocket IDE defaults");
+		});
+		resetBtn.setTextColor(th.error);
+		LinearLayout.LayoutParams rbp = new LinearLayout.LayoutParams(-1, -2);
+		rbp.topMargin = dp(12);
+		c.addView(resetBtn, rbp);
+
+		settingsSheet.add(c).buttons("Cancel", "Apply", () -> {
 			prefs.theme = themeSel[0];
+			prefs.uiDensity = densitySel[0];
 			prefs.fontFamily = fam[0];
 			prefs.fontSize = size.getProgress() + 8;
+			prefs.lineSpacingIdx = lsSel[0];
 			prefs.tabSize = tab[0] == 0 ? 2 : tab[0] == 2 ? 8 : 4;
 			prefs.wrap = wrap.isChecked();
 			prefs.lineNumbers = ln.isChecked();
-			prefs.autoSave = as.isChecked();
-			prefs.autoClose = ac.isChecked();
-			prefs.brackets = br.isChecked();
 			prefs.activeLine = al.isChecked();
+			prefs.brackets = br.isChecked();
+			prefs.rainbowBrackets = rb.isChecked();
+			prefs.stickyHeader = shdr.isChecked();
+			prefs.errorMarks = em.isChecked();
+			prefs.codeFolding = cf.isChecked();
+			prefs.autoClose = ac.isChecked();
+			prefs.trimTrailing = tt.isChecked();
+			prefs.autoSuggest = asug.isChecked();
+			prefs.floatingSuggest = fsug.isChecked();
+			prefs.autoImport = aimp.isChecked();
+			prefs.paramHints = phint.isChecked();
+			prefs.quickFixBulb = qfix.isChecked();
+			prefs.liveDiagnostics = ldiag.isChecked();
+			prefs.kotlinJvmTarget = VPrefs.JVM_TARGETS[jvmSel[0]];
+			prefs.kotlinSafeMode = ksafe.isChecked();
+			prefs.autoSave = as.isChecked();
+			prefs.autoSaveDelayMs = VPrefs.AUTOSAVE_DELAYS[delaySel[0]];
 			prefs.restoreSession = rs.isChecked();
 			prefs.showKeys = kr.isChecked();
+			prefs.showMinimap = mm.isChecked();
+			prefs.keepScreenOn = kso.isChecked();
 			prefs.save();
 			th = prefs.vtheme();
 			applyBars();
@@ -4898,7 +5501,7 @@ final class VCodeApp {
 						diffBox.setOrientation(LinearLayout.VERTICAL);
 						diffBox.setPadding(dp(10), dp(10), dp(10), dp(10));
 						diffBox.setBackground(rounded(th.bg, 14));
-						int green = 0xFF34C759;
+						int green = 0xFF2EBD59;
 						for (LocalGit.DiffLine dl : diffs) {
 							TextView line = tv("", 12, th.fg);
 							line.setTextSize(11.5f);
@@ -4978,9 +5581,79 @@ final class VCodeApp {
 						return "";
 					}
 				}
-			});
+			}, act);
 		}
 		return agent;
+	}
+
+	private void openMcpHub() {
+		McpSheetUi.show(act, th, project, () -> {
+			if (screen == 0) showHome();
+		});
+	}
+
+	private void openConsoleLogcat() {
+		ConsoleSheetUi.show(act, th, io,
+				prompt -> openAiWithPrompt(prompt, true),
+				(fileName, line1Based) -> {
+					if (project == null) return;
+					File f = CrashDecoder.findProjectFile(project, fileName);
+					if (f == null) {
+						toast("File not found in project: " + fileName);
+						return;
+					}
+					openFile(f);
+					main.post(() -> {
+						Pane cp = pane();
+						if (cp != null && cp.doc != null) cp.ed.jumpTo(Math.max(1, line1Based), 0, 0);
+					});
+				});
+	}
+
+	private void runMcpToolSheet(final McpManager.AgentToolBinding b) {
+		final Sheet sh = new Sheet(act, th).title(b.tool.name, b.server.name + " · Live MCP tool call");
+		if (b.tool.description != null && !b.tool.description.trim().isEmpty()) {
+			sh.message(b.tool.description.trim());
+		}
+		final EditText argsIn = sh.input("JSON arguments (e.g. {\"query\":\"kotlin\"})", "{}");
+		argsIn.setTypeface(Typeface.MONOSPACE);
+		argsIn.setSingleLine(false);
+		argsIn.setMinLines(3);
+		sh.add(argsIn, 6);
+		sh.buttons("Cancel", "Run Tool", () -> {
+			final String raw = argsIn.getText().toString().trim();
+			toast("Calling " + b.tool.name + "…");
+			io.execute(() -> {
+				try {
+					org.json.JSONObject args = raw.isEmpty() ? new org.json.JSONObject() : new org.json.JSONObject(raw);
+					final String result = McpManager.callTool(b.server, b.tool.name, args);
+					main.post(() -> showMcpResultSheet(b.tool.name, result));
+				} catch (Exception e) {
+					final String err = e.getMessage() == null ? e.toString() : e.getMessage();
+					main.post(() -> showMcpResultSheet(b.tool.name + " (Error)", err));
+				}
+			});
+			return true;
+		}).show();
+	}
+
+	private void showMcpResultSheet(String title, final String text) {
+		final Sheet rs = new Sheet(act, th).title(title, "MCP tool output");
+		TextView out = tv(text == null ? "" : text, 12, th.fg);
+		out.setTypeface(Typeface.MONOSPACE);
+		out.setTextIsSelectable(true);
+		out.setPadding(dp(12), dp(10), dp(12), dp(10));
+		out.setBackground(rounded(th.bg, 12));
+		rs.add(out, 4);
+		Pane cp = pane();
+		if (cp != null && cp.doc != null) {
+			rs.action(Ic.CODE, "Insert in active file", "Paste tool output at current cursor", false,
+					() -> cp.ed.insert(text == null ? "" : text));
+		}
+		rs.buttons("Close", "Copy", () -> {
+			copyText("MCP Output", text == null ? "" : text);
+			return true;
+		}).show();
 	}
 
 	private void aiSendIcon() {
@@ -5090,7 +5763,8 @@ final class VCodeApp {
 		c.setOrientation(LinearLayout.VERTICAL);
 		paintBackdrop(c, th.bg);
 		TextView keepT = titleView, keepS = subView;
-		c.addView(topBar("AI Coding Agent", prefs.aiModel.length() == 0 ? "No model selected — tap gear to configure" : prefs.aiModel + "  ·  " + project.getName(),
+		c.addView(topBar("Pocket IDE Agent", prefs.aiModel.length() == 0 ? "No model selected — tap gear to configure"
+						: prefs.aiModel + "  ·  MCP " + McpManager.enabledCount(act) + " (" + McpManager.totalToolCount(act) + " tools)",
 				iconBtn(Ic.PLUS, v -> {
 					if (aiBusy) {
 						toast("Wait for the current task or stop it");
@@ -5099,8 +5773,8 @@ final class VCodeApp {
 					agent = null;
 					aiLog.clear();
 					if (aiList != null) aiList.removeAllViews();
-					aiList.addView(aiBubble("info", "New session started. Ask me to read, search, or edit files in " + project.getName() + "."));
-				}), iconBtn(Ic.GEAR, v -> aiSettings()), iconBtn(Ic.CLOSE, v -> d.dismiss())));
+					aiList.addView(aiBubble("info", "New session started. Ask me to read, search, edit files, or invoke connected MCP tools."));
+				}), iconBtn(Ic.PLUG, v -> openMcpHub()), iconBtn(Ic.GEAR, v -> aiSettings()), iconBtn(Ic.CLOSE, v -> d.dismiss())));
 		titleView = keepT;
 		subView = keepS;
 		c.addView(divider());
@@ -5112,7 +5786,7 @@ final class VCodeApp {
 		aiScroll.addView(aiList);
 		c.addView(aiScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 		if (aiLog.isEmpty()) {
-			aiList.addView(aiBubble("info", "I can inspect files, diagnose Problems or Logcat errors, and propose unified diffs inside a Liquid Glass review sheet before editing."));
+			aiList.addView(aiBubble("info", "I can inspect files, diagnose Problems or Logcat errors, call connected MCP servers (" + McpManager.totalToolCount(act) + " tools), and propose unified diffs before editing."));
 		}
 		for (String[] m : aiLog) aiList.addView(aiBubble(m[0], m[1]));
 
@@ -5174,9 +5848,11 @@ final class VCodeApp {
 			aiAuto = !aiAuto;
 			styleChip(auto, aiAuto);
 		});
+		TextView mcpChip = chip("MCP (" + McpManager.enabledCount(act) + ")", McpManager.enabledCount(act) > 0, v -> openMcpHub());
 		TextView undo = chip("Undo last edit", false, v -> toast(agent().undoLast()));
 		LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(-2, -2);
 		l2.rightMargin = dp(6);
+		chips.addView(mcpChip, l2);
 		chips.addView(auto, l2);
 		chips.addView(undo, l2);
 		hs.addView(chips);
@@ -5304,6 +5980,9 @@ final class VCodeApp {
 		});
 		c.addView(test);
 		c.addView(verdict);
+		c.addView(sectionLabel("MCP Servers & Tools"));
+		TextView mcpRow = textBtn("MCP Studio (" + McpManager.enabledCount(act) + " active · " + McpManager.totalToolCount(act) + " tools): add URLs or JSON configs", false, v -> openMcpHub());
+		c.addView(mcpRow);
 		c.addView(sectionLabel("Backup providers"));
 		TextView bk = textBtn("Backup providers (" + prefs.aiBackups().size() + "): used automatically when this one fails", false, v -> aiBackups());
 		c.addView(bk);
@@ -5464,7 +6143,7 @@ final class VCodeApp {
 		}
 	};
 
-	private static final int BUILD_GREEN = 0xFF3FB950;
+	private static final int BUILD_GREEN = 0xFF2EBD59;
 
 	private static String buildDur(long ms) {
 		long s = Math.max(0, ms) / 1000;
@@ -5655,7 +6334,25 @@ final class VCodeApp {
 			return;
 		}
 		if (!GitHubBuild.isGradleProject(project)) {
-			buildBody.addView(messageCard("A Gradle project was selected, but this folder does not contain a supported Gradle build file.", th.error));
+			if (WebToApkUi.isWebProject(project)) {
+				LinearLayout webCard = new LinearLayout(act);
+				webCard.setOrientation(LinearLayout.VERTICAL);
+				webCard.setBackground(rounded(th.surface, 16));
+				webCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+				TextView wt = tv("HTML / CSS / JS Project Detected", 15, th.fg);
+				wt.setTypeface(Typeface.DEFAULT_BOLD);
+				webCard.addView(wt);
+				TextView wd = tv("Wrap your HTML, CSS, JS, and assets into an offline Android WebView project and build an installable APK directly on this phone.", 12, th.muted);
+				wd.setPadding(0, dp(4), 0, dp(10));
+				webCard.addView(wd);
+				webCard.addView(textBtn("Convert HTML / CSS \u2192 APK", true, v -> {
+					if (buildDlg != null) buildDlg.dismiss();
+					openWebToApk();
+				}));
+				buildBody.addView(webCard);
+			} else {
+				buildBody.addView(messageCard("A Gradle project was selected, but this folder does not contain a supported Gradle build file.", th.error));
+			}
 			return;
 		}
 		LinearLayout modes = new LinearLayout(act);
@@ -5727,6 +6424,35 @@ final class VCodeApp {
 			saveAll(false);
 			startBuildChecked(tk);
 		}), bp);
+	}
+
+	private void openWebToApk() {
+		if (project == null) {
+			toast("Open a project first");
+			return;
+		}
+		saveAll(false);
+		Pane p = pane();
+		File activeFile = (p != null && p.doc != null) ? p.doc.file : null;
+		WebToApkUi.show(act, th, base, project, activeFile, io, new WebToApkUi.Host() {
+			@Override
+			public void openProject(File androidDir) {
+				VCodeApp.this.openProject(androidDir);
+			}
+
+			@Override
+			public void buildLocalApk(File androidDir) {
+				VCodeApp.this.openProject(androidDir);
+				main.postDelayed(() -> {
+					if (PcLocalBuild.available(act) && PcLocalBuild.missing(act).length() == 0) {
+						GitHubBuild.startLocal(act, androidDir);
+						buildSheet();
+					} else {
+						buildSheet();
+					}
+				}, 160);
+			}
+		});
 	}
 
 	private void libraryPicker() {
@@ -5897,16 +6623,18 @@ final class VCodeApp {
 		b.setPadding(0, dp(4), 0, 0);
 		card.addView(b);
 
-		LinearLayout row = new LinearLayout(act);
-		row.setOrientation(LinearLayout.HORIZONTAL);
-		row.setGravity(Gravity.CENTER_VERTICAL);
-		LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-		rlp.topMargin = dp(10);
 		final boolean composeReady = mgr.isComposeReady();
 		TextView badge = tv(composeReady ? "Java + Kotlin + Compose"
 				: (ktReady ? "Java + Kotlin Ready" : "Java Ready · Kotlin Missing"), 11, ktReady ? BUILD_GREEN : th.warn);
 		badge.setTypeface(Typeface.DEFAULT_BOLD);
-		row.addView(badge, new LinearLayout.LayoutParams(0, -2, 1f));
+		badge.setPadding(0, dp(10), 0, dp(6));
+		card.addView(badge);
+
+		HorizontalScrollView chipHs = new HorizontalScrollView(act);
+		chipHs.setHorizontalScrollBarEnabled(false);
+		LinearLayout row = new LinearLayout(act);
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		row.setGravity(Gravity.CENTER_VERTICAL);
 		TextView depsBtn = chip("Deps", false, v -> libraryPicker());
 		LinearLayout.LayoutParams dblp = new LinearLayout.LayoutParams(-2, -2);
 		dblp.rightMargin = dp(6);
@@ -5916,9 +6644,32 @@ final class VCodeApp {
 		rblp.rightMargin = dp(6);
 		row.addView(relBtn, rblp);
 		row.addView(chip("Tools", false, v -> openBuildTools()));
-		card.addView(row, rlp);
+		chipHs.addView(row);
+		card.addView(chipHs, new LinearLayout.LayoutParams(-1, -2));
 
 		buildBody.addView(card);
+		if (ApkVault.isLowRam(act, 320L)) {
+			long freeMb = ApkVault.freeRamMb(act);
+			LinearLayout ramCard = new LinearLayout(act);
+			ramCard.setOrientation(LinearLayout.VERTICAL);
+			ramCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+			GradientDrawable rcBg = rounded((th.warn & 0x00FFFFFF) | 0x1A000000, 14);
+			rcBg.setStroke(Math.max(1, dp(1)), (th.warn & 0x00FFFFFF) | 0x66000000);
+			ramCard.setBackground(rcBg);
+			TextView rt = tv(freeMb > 0 ? "Low free RAM (" + freeMb + " MB)" : "Low device memory detected", 13, th.warn);
+			rt.setTypeface(Typeface.DEFAULT_BOLD);
+			ramCard.addView(rt);
+			TextView rs = tv("On-device Kotlin/D8 builds may close on low memory. Cloud Build on GitHub Actions is recommended.", 12, th.muted);
+			rs.setPadding(0, dp(3), 0, dp(8));
+			ramCard.addView(rs);
+			ramCard.addView(chip("Switch to Cloud Build", true, v -> {
+				buildLocal = false;
+				renderBuild();
+			}));
+			LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+			rlp.topMargin = dp(10);
+			buildBody.addView(ramCard, rlp);
+		}
 		if (missing.length() > 0) {
 			buildBody.addView(sectionLabel("Not set up yet"));
 			buildBody.addView(messageCard(missing, th.error));
@@ -5942,14 +6693,22 @@ final class VCodeApp {
 		if (s.phase == GitHubBuild.DONE) {
 			LinearLayout ok = new LinearLayout(act);
 			ok.setOrientation(LinearLayout.VERTICAL);
-			ok.setBackground(rounded((BUILD_GREEN & 0x00FFFFFF) | 0x22000000, 16));
+			ok.setBackground(rounded((BUILD_GREEN & 0x00FFFFFF) | 0x1E000000, 14));
 			ok.setPadding(dp(14), dp(12), dp(14), dp(12));
 			TextView a = tv(s.apk == null ? "APK ready" : s.apk.getName(), 15, th.fg);
 			a.setTypeface(Typeface.DEFAULT_BOLD);
 			ok.addView(a);
 			String sz = s.apk == null ? "" : (s.apk.length() / 1024) + " KB · ";
-			TextView b = tv(sz + "built in " + buildDur(s.endMs - s.startMs) + (s.saved ? " · saved" : ""), 12, th.muted);
+			TextView b = tv(sz + "built in " + buildDur(s.endMs - s.startMs) + " · kept in APK vault" + (s.saved ? " · exported" : ""), 12, th.muted);
 			ok.addView(b);
+			if (s.apk != null && s.apk.isFile()) {
+				LinearLayout acts = new LinearLayout(act);
+				acts.setOrientation(LinearLayout.HORIZONTAL);
+				acts.setPadding(0, dp(10), 0, 0);
+				TextView shareBtn = chip("Share APK", true, v -> ApkVault.shareApk(act, s.apk));
+				acts.addView(shareBtn);
+				ok.addView(acts);
+			}
 			buildBody.addView(ok);
 		}
 
@@ -5977,6 +6736,19 @@ final class VCodeApp {
 		if (s.notes.length() > 0 && s.phase != GitHubBuild.RUNNING) {
 			buildBody.addView(sectionLabel("Dependency notes"));
 			buildBody.addView(messageCard(s.notes, th.fg));
+		}
+		if (s.phase != GitHubBuild.RUNNING && !s.tasks.isEmpty()) {
+			if (s.endMs > 0 && s.endMs != lastProfiledEndMs) {
+				lastProfiledEndMs = s.endMs;
+				BuildProfilerUi.BuildProfile prof = BuildProfilerUi.analyze(
+						s.tasks, s.endMs, s.phase == GitHubBuild.DONE,
+						project != null ? project.getName() : "Build");
+				BuildProfilerUi.record(act, prof);
+			}
+			buildBody.addView(BuildProfilerUi.renderInlineSummary(act, th, s.tasks, () -> {
+				if (buildDlg != null) buildDlg.dismiss();
+				openBuildProfiler();
+			}));
 		}
 		buildBody.addView(sectionLabel(s.phase == GitHubBuild.RUNNING ? "Progress" : "Steps"));
 		int n = s.tasks.size();
@@ -6029,7 +6801,16 @@ final class VCodeApp {
 			bar.addView(textBtn("Retry", false, v -> GitHubBuild.reset()), half);
 			boolean needsTools = s.error != null && (s.error.contains("Build Tools Manager")
 					|| s.error.contains("Kotlin Compiler") || s.error.contains("Compose Compiler"));
-			if (needsTools) {
+			boolean memoryFail = s.error != null && (s.error.toLowerCase(Locale.ROOT).contains("memory")
+					|| s.error.toLowerCase(Locale.ROOT).contains("oom")
+					|| s.error.toLowerCase(Locale.ROOT).contains("low ram"));
+			if (memoryFail) {
+				bar.addView(textBtn("Cloud Build", true, v -> {
+					GitHubBuild.reset();
+					buildLocal = false;
+					renderBuild();
+				}), half);
+			} else if (needsTools) {
 				bar.addView(textBtn("Build Tools", true, v -> {
 					buildDlg.dismiss();
 					openBuildTools();

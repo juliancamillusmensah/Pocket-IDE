@@ -13,7 +13,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 import dalvik.system.DexClassLoader;
@@ -57,6 +62,12 @@ final class PcKotlinc implements PcStep {
 					+ "\n\nOpen Build Tools Manager → Kotlin Compiler to download or import it.");
 		}
 
+		String ktFp = BuildCache.kotlinFingerprint(c);
+		if (BuildCache.isFresh(c, "kotlinc", ktFp, c.kotlinClassesDir) && !PcFs.collect(c.kotlinClassesDir, ".class").isEmpty()) {
+			c.log.progress("kotlinc > Kotlin sources unchanged (cached)");
+			c.cachedStepHit = true;
+			return;
+		}
 		PcFs.reset(c.kotlinClassesDir);
 		File composePlugin = null;
 		if (p.composeEnabled) {
@@ -78,7 +89,8 @@ final class PcKotlinc implements PcStep {
 			File bAnn = findBundledJar(c.toolchain.androidxDir(), "annotations-");
 			if (bAnn != null) compilerJars.add(bAnn);
 		}
-		File dexArchive = prepareCompilerDex(c, compilerJars, composePlugin != null);
+		boolean safeMode = ctx != null && VPrefs.isKotlinSafeMode(ctx);
+		File dexArchive = prepareCompilerDex(c, compilerJars, composePlugin != null, safeMode, false);
 
 		// Build classpath: android.jar + project libraries + kotlin-stdlib (+ optional reflect)
 		StringBuilder cp = new StringBuilder(c.toolchain.androidJar().getAbsolutePath());
@@ -99,62 +111,175 @@ final class PcKotlinc implements PcStep {
 		ktFiles = dedupeFiles(ktFiles);
 		javaFiles = dedupeFiles(javaFiles);
 
-		List<String> args = buildArgs(p, c.kotlinClassesDir, cp.toString(), ktFiles, javaFiles, composePlugin);
+		final List<String> args = buildArgs(p, c.kotlinClassesDir, cp.toString(), ktFiles, javaFiles, composePlugin);
 
 		c.log.progress("kotlinc > Compiling " + ktFiles.size() + " Kotlin file(s)"
 				+ (composePlugin != null ? " with Compose compiler" : ""));
+		// Reclaim memory before loading the multi-dex compiler runtime
+		System.gc();
+
 		ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
 		PrintStream errStream = new PrintStream(errBuf);
 		String prevTmp = System.getProperty("java.io.tmpdir");
 		String prevColors = System.getProperty("kotlin.colors.enabled");
 		String prevHeadless = System.getProperty("java.awt.headless");
-		int exitCode;
+		String prevJnaNoSys = System.getProperty("jna.nosys");
+		String prevJnaNoCp = System.getProperty("jna.noclasspath");
+		String prevDaemon = System.getProperty("kotlin.daemon.enabled");
+		String prevIncr = System.getProperty("kotlin.incremental.compilation");
+		String prevCoroDbg = System.getProperty("kotlinx.coroutines.debug");
+		String prevNio2 = System.getProperty("idea.io.use.nio2");
+		String prevFjPar = System.getProperty("java.util.concurrent.ForkJoinPool.common.parallelism");
+		String prevJavaHome = System.getProperty("java.home");
+		int exitCode = 1;
 		try {
-			File optDir = new File(c.binDir, "kotlinc-opt");
+			File optDir = ctx != null ? new File(ctx.getCodeCacheDir(), "kotlinc-opt") : new File(c.binDir, "kotlinc-opt");
 			optDir.mkdirs();
 			File tmpWork = new File(c.binDir, "kotlinc-tmp");
 			tmpWork.mkdirs();
 			System.setProperty("java.io.tmpdir", tmpWork.getAbsolutePath());
 			System.setProperty("kotlin.colors.enabled", "false");
 			System.setProperty("idea.use.native.fs.for.win", "false");
+			System.setProperty("idea.io.use.nio2", "false");
 			System.setProperty("java.awt.headless", "true");
-			// Ensure Android 14+ read-only dex requirement is satisfied
-			dexArchive.setWritable(false, false);
-			dexArchive.setReadOnly();
-			ClassLoader cl = new DexClassLoader(
-					dexArchive.getAbsolutePath(),
-					optDir.getAbsolutePath(),
-					null,
-					PcKotlinc.class.getClassLoader());
-			Class<?> compilerCls = cl.loadClass("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler");
-			Object compiler = compilerCls.getDeclaredConstructor().newInstance();
-			Method exec = compilerCls.getMethod("exec", PrintStream.class, String[].class);
-			Object res = exec.invoke(compiler, errStream, args.toArray(new String[0]));
-			exitCode = parseExitCode(res);
+			System.setProperty("jna.nosys", "true");
+			System.setProperty("jna.noclasspath", "true");
+			System.setProperty("kotlin.daemon.enabled", "false");
+			System.setProperty("kotlin.incremental.compilation", "false");
+			System.setProperty("kotlinx.coroutines.debug", "off");
+			System.setProperty("java.util.concurrent.ForkJoinPool.common.parallelism", "1");
+			if (prevJavaHome == null || prevJavaHome.trim().isEmpty()) {
+				File fallbackHome = ctx != null ? ctx.getFilesDir() : c.binDir;
+				System.setProperty("java.home", fallbackHome.getAbsolutePath());
+			}
+
+			// Use the Android boot classloader as parent so Pocket IDE's own bundled kotlin-stdlib
+			// never shadows kotlin-stdlib 2.0.21 inside K2JVMCompiler.
+			ClassLoader isolatedParent = isolatedBootParent();
+
+			File activeDex = dexArchive;
+			Throwable loadFailure = null;
+			ClassLoader cl = null;
+			Class<?> compilerCls = null;
+			for (int attempt = 0; attempt < 2; attempt++) {
+				try {
+					ensureReadOnly(activeDex);
+					cl = new DexClassLoader(
+							activeDex.getAbsolutePath(),
+							optDir.getAbsolutePath(),
+							null,
+							isolatedParent);
+					compilerCls = cl.loadClass("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler");
+					loadFailure = null;
+					break;
+				} catch (Throwable loadErr) {
+					loadFailure = loadErr;
+					if (attempt == 0) {
+						c.log.w("kotlinc", "DEX cache load failed (" + loadErr.getClass().getSimpleName() + "), rebuilding cache…");
+						PcFs.deleteRecursive(optDir);
+						optDir.mkdirs();
+						activeDex = prepareCompilerDex(c, compilerJars, composePlugin != null, safeMode, true);
+					}
+				}
+			}
+			if (loadFailure != null || compilerCls == null) {
+				throw loadFailure != null ? loadFailure : new PcException("Unable to load K2JVMCompiler class.");
+			}
+
+			final Class<?> fCompilerCls = compilerCls;
+			final PrintStream fErrStream = errStream;
+			final String[] fArgs = args.toArray(new String[0]);
+			final int[] codeHolder = new int[]{1};
+			final Throwable[] errHolder = new Throwable[1];
+
+			// Run K2JVMCompiler on a large-stack (8 MB) thread inside a guarded ThreadGroup so
+			// recursive Kotlin AST/IR passes don't hit StackOverflowError and worker errors can't kill the app.
+			ThreadGroup group = new ThreadGroup("kotlinc-exec") {
+				@Override
+				public void uncaughtException(Thread t, Throwable e) {
+					synchronized (errHolder) {
+						if (errHolder[0] == null) errHolder[0] = e;
+					}
+				}
+			};
+			Thread runner = new Thread(group, new Runnable() {
+				@Override
+				public void run() {
+					try {
+						Object compiler = fCompilerCls.getDeclaredConstructor().newInstance();
+						Method exec = fCompilerCls.getMethod("exec", PrintStream.class, String[].class);
+						Object res = exec.invoke(compiler, fErrStream, fArgs);
+						codeHolder[0] = parseExitCode(res);
+					} catch (Throwable t) {
+						synchronized (errHolder) {
+							if (errHolder[0] == null) errHolder[0] = t;
+						}
+					}
+				}
+			}, "kotlinc-main", 8L * 1024L * 1024L);
+			runner.setUncaughtExceptionHandler((t, e) -> {
+				synchronized (errHolder) {
+					if (errHolder[0] == null) errHolder[0] = e;
+				}
+			});
+			runner.start();
+			runner.join();
+			if (errHolder[0] != null) throw errHolder[0];
+			exitCode = codeHolder[0];
 		} catch (OutOfMemoryError oom) {
-			throw new PcException("Kotlin compiler ran out of memory on this device. Close background apps, reduce source size, or use GitHub Actions build.");
+			String msg = "Kotlin compiler ran out of memory on this device. Enable Safe Mode in Settings, close other apps, or use GitHub Actions build.";
+			ApkVault.saveBuildLog(ctx, msg + "\n" + oom);
+			throw new PcException(msg);
+		} catch (StackOverflowError soe) {
+			String msg = "Kotlin compiler hit deep recursion (StackOverflowError). Simplify deeply nested expressions or use GitHub Actions build.";
+			ApkVault.saveBuildLog(ctx, msg + "\n" + soe);
+			throw new PcException(msg);
 		} catch (SecurityException se) {
-			throw new PcException("Android blocked loading the cached Kotlin compiler DEX (" + se.getMessage()
-					+ "). Clear Build Tools cache and retry, or use GitHub Actions build.", se);
+			String msg = "Android blocked loading the cached Kotlin compiler DEX (" + se.getMessage()
+					+ "). Clear Kotlin DEX cache in Settings and retry.";
+			ApkVault.saveBuildLog(ctx, msg);
+			throw new PcException(msg, se);
 		} catch (LinkageError le) {
 			errStream.flush();
 			String detail = new String(errBuf.toByteArray(), StandardCharsets.UTF_8).trim();
-			throw new PcException("Kotlin compiler hit an incompatible JVM API on Android ART: " + PcRef.describe(PcRef.root(le))
-					+ "\n\nTry clearing Build Tools cache or use GitHub Actions cloud build."
-					+ (detail.length() > 0 ? "\n" + detail : ""), le);
+			String msg = "Kotlin compiler hit an incompatible JVM API on Android ART: " + PcRef.describe(PcRef.root(le))
+					+ "\n\nTry clearing Kotlin DEX cache in Settings or use GitHub Actions cloud build."
+					+ (detail.length() > 0 ? "\n" + detail : "");
+			ApkVault.saveBuildLog(ctx, msg);
+			throw new PcException(msg, le);
+		} catch (PcException pe) {
+			ApkVault.saveBuildLog(ctx, pe.getMessage());
+			throw pe;
 		} catch (Throwable t) {
 			errStream.flush();
 			String detail = new String(errBuf.toByteArray(), StandardCharsets.UTF_8).trim();
-			throw new PcException("Kotlin compiler failed: " + PcRef.describe(PcRef.root(t))
-					+ (detail.length() > 0 ? "\n" + detail : ""), t);
+			Throwable root = PcRef.root(t);
+			if (root instanceof OutOfMemoryError) {
+				String msg = "Kotlin compiler ran out of memory on this device. Enable Safe Mode in Settings or use GitHub Actions build.";
+				ApkVault.saveBuildLog(ctx, msg);
+				throw new PcException(msg);
+			}
+			String msg = "Kotlin compiler failed: " + PcRef.describe(root)
+					+ (detail.length() > 0 ? "\n" + detail : "");
+			ApkVault.saveBuildLog(ctx, msg);
+			throw new PcException(msg, t);
 		} finally {
 			restoreProp("java.io.tmpdir", prevTmp);
 			restoreProp("kotlin.colors.enabled", prevColors);
 			restoreProp("java.awt.headless", prevHeadless);
+			restoreProp("jna.nosys", prevJnaNoSys);
+			restoreProp("jna.noclasspath", prevJnaNoCp);
+			restoreProp("kotlin.daemon.enabled", prevDaemon);
+			restoreProp("kotlin.incremental.compilation", prevIncr);
+			restoreProp("kotlinx.coroutines.debug", prevCoroDbg);
+			restoreProp("idea.io.use.nio2", prevNio2);
+			restoreProp("java.util.concurrent.ForkJoinPool.common.parallelism", prevFjPar);
+			restoreProp("java.home", prevJavaHome);
 		}
 		errStream.flush();
 		String output = new String(errBuf.toByteArray(), StandardCharsets.UTF_8).trim();
 		if (exitCode != 0) {
+			BuildCache.invalidate(c, "kotlinc");
 			String hint = "";
 			if (output.contains("plugin") || output.contains("URLClassLoader") || output.contains("ClassFormatError")) {
 				hint = "\n\nHint: Compose/compiler plugins using JVM bytecode may need GitHub Actions cloud build on this Android version.";
@@ -167,8 +292,10 @@ final class PcKotlinc implements PcStep {
 
 		List<File> produced = PcFs.collect(c.kotlinClassesDir, ".class");
 		if (produced.isEmpty()) {
+			BuildCache.invalidate(c, "kotlinc");
 			throw new PcException("kotlinc finished but produced no .class files.\n" + output);
 		}
+		BuildCache.markFresh(c, "kotlinc", ktFp);
 		c.log.d("kotlinc", "Compiled " + produced.size() + " class file(s)");
 	}
 
@@ -180,6 +307,12 @@ final class PcKotlinc implements PcStep {
 		args.add("-no-stdlib");
 		args.add("-no-reflect");
 		args.add("-no-jdk");
+		args.add("-Xskip-prerelease-check");
+		if (composePlugin == null) {
+			// Use the lower-memory K1 frontend for non-Compose Android projects on mobile ART.
+			args.add("-language-version");
+			args.add("1.9");
+		}
 		args.add("-jvm-target");
 		args.add(jvmTarget);
 		args.add("-module-name");
@@ -198,7 +331,7 @@ final class PcKotlinc implements PcStep {
 
 	static String computeCacheStamp(List<File> jars, boolean withCompose) {
 		StringBuilder sb = new StringBuilder();
-		sb.append("v2|kotlin=").append(BuildToolsManager.KOTLIN_VERSION)
+		sb.append("v3|kotlin=").append(BuildToolsManager.KOTLIN_VERSION)
 				.append("|compose=").append(withCompose);
 		if (jars != null) {
 			for (File j : jars) {
@@ -285,27 +418,70 @@ final class PcKotlinc implements PcStep {
 				|| name.startsWith("META-INF/compiler.");
 	}
 
+	static boolean isValidDexZip(File zip) {
+		if (zip == null || !zip.isFile() || zip.length() <= 1024L) return false;
+		try (ZipFile zf = new ZipFile(zip)) {
+			return zf.getEntry("classes.dex") != null;
+		} catch (Throwable ignored) {
+			return false;
+		}
+	}
+
 	/** Dexes installed kotlinc JARs (plus Compose compiler plugin when active) once using bundled D8 and caches as a read-only ZIP. */
-	private File prepareCompilerDex(PcCtx c, List<File> jars, boolean withCompose) throws PcException {
+	private File prepareCompilerDex(PcCtx c, List<File> jars, boolean withCompose, boolean safeMode, boolean forceRebuild) throws PcException {
 		File cacheDir = manager.paths.kotlincDexCacheDir(BuildToolsManager.KOTLIN_VERSION, withCompose);
 		File cachedZip = new File(cacheDir, withCompose ? "kotlinc-runtime-compose.zip" : "kotlinc-runtime.zip");
 		File stampFile = new File(cacheDir, "cache.stamp");
 		String expectedStamp = computeCacheStamp(jars, withCompose);
-		if (cachedZip.isFile() && cachedZip.length() > 1024 && stampFile.isFile()) {
+		if (forceRebuild) {
+			if (cachedZip.exists()) {
+				cachedZip.setWritable(true, false);
+				cachedZip.delete();
+			}
+			if (stampFile.exists()) stampFile.delete();
+		} else if (isValidDexZip(cachedZip) && stampFile.isFile()) {
 			String existingStamp = Fs.read(stampFile).trim();
 			if (expectedStamp.equals(existingStamp)) {
 				cachedZip.setWritable(false, false);
 				cachedZip.setReadOnly();
 				return cachedZip;
 			}
+		} else if (cachedZip.exists()) {
+			cachedZip.setWritable(true, false);
+			cachedZip.delete();
 		}
+
+		long usable = cacheDir.getUsableSpace();
+		if (usable > 0 && usable < 75L * 1024L * 1024L) {
+			throw new PcException("Not enough free storage (" + (usable / (1024L * 1024L))
+					+ " MB free) to prepare the Kotlin compiler DEX cache. Need at least 75 MB free.");
+		}
+
+		if (ctx != null) {
+			try {
+				android.app.ActivityManager am = (android.app.ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+				if (am != null) {
+					android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+					am.getMemoryInfo(mi);
+					long availMb = mi.availMem / (1024L * 1024L);
+					if (mi.lowMemory || (availMb > 0 && availMb < 160L)) {
+						throw new PcException("Low available RAM (" + availMb + " MB free) to prepare the Kotlin compiler safely. Close background apps and try again, or use GitHub Actions cloud build.");
+					}
+				}
+			} catch (PcException pe) {
+				throw pe;
+			} catch (Throwable ignored) {}
+		}
+
 		File tmpDexOut = new File(cacheDir, "dex-out");
 		File mergedJar = new File(cacheDir, "kotlinc-merged.jar");
 		PcFs.reset(tmpDexOut);
 		if (mergedJar.exists()) mergedJar.delete();
-		c.log.progress("Preparing Kotlin compiler for ART (first run, takes ~1 min)…");
+		c.log.progress("Preparing Kotlin compiler for ART (first run, low-memory mode)…");
+		System.gc();
 		try {
-			java.util.Map<String, byte[]> resources = mergeCompilerJars(jars, mergedJar);
+			// Only keep compact META-INF/services entries in RAM; stream other resources straight into the ZIP.
+			java.util.Map<String, byte[]> serviceRes = mergeCompilerJars(jars, mergedJar);
 			List<Path> inputs = new ArrayList<Path>();
 			inputs.add(mergedJar.toPath());
 			List<Path> libs = new ArrayList<Path>();
@@ -317,36 +493,41 @@ final class PcKotlinc implements PcStep {
 			Class<?> outC = PcRef.cls("com.android.tools.r8.OutputMode", "R8/D8 jar");
 
 			Object b = PcRef.callStatic(cmdC, "builder", new Class<?>[0]);
+			// Use DEBUG mode when dexing the 60 MB compiler itself: >50% lower peak heap & much faster.
 			@SuppressWarnings({"unchecked", "rawtypes"})
-			Object relMode = Enum.valueOf((Class) modeC, "RELEASE");
+			Object dbgMode = Enum.valueOf((Class) modeC, "DEBUG");
 			@SuppressWarnings({"unchecked", "rawtypes"})
 			Object dexMode = Enum.valueOf((Class) outC, "DexIndexed");
-			PcRef.call(b, "setMode", new Class<?>[]{modeC}, relMode);
+			PcRef.call(b, "setMode", new Class<?>[]{modeC}, dbgMode);
 			PcRef.call(b, "setMinApiLevel", new Class<?>[]{int.class}, 24);
 			PcRef.call(b, "setOutput", new Class<?>[]{Path.class, outC}, tmpDexOut.toPath(), dexMode);
 			addPaths(b, "addLibraryFiles", libs);
 			addPaths(b, "addProgramFiles", inputs);
 			Object cmd = PcRef.call(b, "build", new Class<?>[0]);
-			PcRef.callStatic(d8C, "run", new Class<?>[]{cmdC}, cmd);
+			// Always use single-thread D8 when converting the huge compiler archive to prevent LMK kills.
+			runBoundedD8(cmdC, d8C, cmd, true);
 
 			File[] dexes = tmpDexOut.listFiles();
 			if (dexes == null || dexes.length == 0) {
 				throw new PcException("D8 produced no DEX files for Kotlin compiler.");
 			}
-			// Package classes*.dex + META-INF/services + compiler resources into a single archive for DexClassLoader
+			// Package classes*.dex + META-INF/services + compiler resources into a single read-only archive.
 			File tmpZip = new File(cacheDir, "kotlinc-runtime.tmp");
+			java.util.HashSet<String> written = new java.util.HashSet<String>();
 			try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(tmpZip))) {
+				byte[] buf = new byte[16 * 1024];
 				for (File d : dexes) {
 					if (!d.getName().endsWith(".dex")) continue;
+					if (!written.add(d.getName())) continue;
 					zos.putNextEntry(new ZipEntry(d.getName()));
 					try (FileInputStream in = new FileInputStream(d)) {
-						byte[] buf = new byte[16 * 1024];
 						int n;
 						while ((n = in.read(buf)) > 0) zos.write(buf, 0, n);
 					}
 					zos.closeEntry();
 				}
-				for (java.util.Map.Entry<String, byte[]> res : resources.entrySet()) {
+				for (java.util.Map.Entry<String, byte[]> res : serviceRes.entrySet()) {
+					if (!written.add(res.getKey())) continue;
 					zos.putNextEntry(new ZipEntry(res.getKey()));
 					zos.write(res.getValue());
 					zos.closeEntry();
@@ -360,13 +541,16 @@ final class PcKotlinc implements PcStep {
 			}
 			if (!tmpZip.renameTo(cachedZip)) throw new PcException("Cannot finalize Kotlin compiler DEX cache.");
 			Fs.write(stampFile, expectedStamp);
-			cachedZip.setWritable(false, false);
-			cachedZip.setReadOnly();
+			ensureReadOnly(cachedZip);
 			return cachedZip;
 		} catch (OutOfMemoryError oom) {
 			PcFs.deleteRecursive(tmpDexOut);
 			mergedJar.delete();
-			throw new PcException("Device ran out of memory while preparing the Kotlin compiler DEX cache. Use GitHub Actions cloud build for Kotlin on low-RAM devices.");
+			throw new PcException("Device ran out of memory while preparing the Kotlin compiler DEX cache. Enable Safe Mode in Settings or use GitHub Actions cloud build.");
+		} catch (StackOverflowError soe) {
+			PcFs.deleteRecursive(tmpDexOut);
+			mergedJar.delete();
+			throw new PcException("Device hit deep recursion while preparing the Kotlin compiler DEX cache. Clear Kotlin DEX cache and retry.");
 		} catch (PcException e) {
 			PcFs.deleteRecursive(tmpDexOut);
 			mergedJar.delete();
@@ -374,8 +558,83 @@ final class PcKotlinc implements PcStep {
 		} catch (Throwable t) {
 			PcFs.deleteRecursive(tmpDexOut);
 			mergedJar.delete();
-			throw new PcException("Failed to prepare Kotlin compiler for Android: " + PcRef.describe(PcRef.root(t)), t);
+			Throwable root = PcRef.root(t);
+			if (root instanceof OutOfMemoryError) {
+				throw new PcException("Device ran out of memory while preparing the Kotlin compiler DEX cache. Enable Safe Mode in Settings or use GitHub Actions cloud build.");
+			}
+			throw new PcException("Failed to prepare Kotlin compiler for Android: " + PcRef.describe(root), t);
 		}
+	}
+
+	static void runBoundedD8(Class<?> cmdC, Class<?> toolC, Object cmd, boolean safeMode) throws Throwable {
+		int threads = safeMode ? 1 : Math.min(2, Math.max(1, Runtime.getRuntime().availableProcessors() / 2));
+		final Throwable[] workerErr = new Throwable[1];
+		final ThreadGroup group = new ThreadGroup("d8-exec") {
+			@Override
+			public void uncaughtException(Thread t, Throwable e) {
+				synchronized (workerErr) {
+					if (workerErr[0] == null) workerErr[0] = e;
+				}
+			}
+		};
+		final AtomicInteger seq = new AtomicInteger(1);
+		ThreadFactory tf = r -> {
+			Thread t = new Thread(group, r, "d8-worker-" + seq.getAndIncrement(), 4L * 1024L * 1024L);
+			t.setDaemon(false);
+			t.setUncaughtExceptionHandler((th, ex) -> {
+				synchronized (workerErr) {
+					if (workerErr[0] == null) workerErr[0] = ex;
+				}
+			});
+			return t;
+		};
+
+		Method runWithExec = null;
+		try {
+			runWithExec = toolC.getMethod("run", cmdC, ExecutorService.class);
+		} catch (NoSuchMethodException ignored) {}
+
+		if (runWithExec != null) {
+			ExecutorService exec = Executors.newFixedThreadPool(threads, tf);
+			try {
+				runWithExec.invoke(null, cmd, exec);
+			} catch (Throwable t) {
+				throw PcRef.root(t);
+			} finally {
+				exec.shutdownNow();
+			}
+			if (workerErr[0] != null) throw workerErr[0];
+			return;
+		}
+
+		// Fallback for older D8/R8 builds lacking ExecutorService overload: run inside 4MB guarded Thread
+		final Throwable[] directErr = new Throwable[1];
+		Thread direct = new Thread(group, () -> {
+			try {
+				PcRef.callStatic(toolC, "run", new Class<?>[]{cmdC}, cmd);
+			} catch (Throwable t) {
+				directErr[0] = t;
+			}
+		}, "d8-direct", 4L * 1024L * 1024L);
+		direct.start();
+		direct.join();
+		if (directErr[0] != null) throw PcRef.root(directErr[0]);
+		if (workerErr[0] != null) throw workerErr[0];
+	}
+
+	static ClassLoader isolatedBootParent() {
+		ClassLoader cl = String.class.getClassLoader();
+		if (cl != null) return cl;
+		ClassLoader sys = ClassLoader.getSystemClassLoader();
+		return sys != null && sys.getParent() != null ? sys.getParent() : sys;
+	}
+
+	private static void ensureReadOnly(File f) {
+		if (f == null || !f.exists()) return;
+		try {
+			f.setWritable(false, false);
+			f.setReadOnly();
+		} catch (Throwable ignored) {}
 	}
 
 	private static void restoreProp(String key, String prev) {

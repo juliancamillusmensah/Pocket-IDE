@@ -47,6 +47,7 @@ final class Agent {
 
 	private final Host host;
 	private final VPrefs prefs;
+	private final Context ctx;
 	private final AiNet net = new AiNet();
 	private final ArrayList<AiProvider.Msg> msgs = new ArrayList<AiProvider.Msg>();
 	private final ArrayList<Object[]> undo = new ArrayList<Object[]>();
@@ -58,8 +59,13 @@ final class Agent {
 	private String lastTask = "";
 
 	Agent(VPrefs prefs, Host host) {
+		this(prefs, host, null);
+	}
+
+	Agent(VPrefs prefs, Host host, Context ctx) {
 		this.prefs = prefs;
 		this.host = host;
+		this.ctx = ctx == null ? null : ctx.getApplicationContext();
 	}
 
 	/** Stops the current run, also breaking a request that is waiting on the network. */
@@ -139,7 +145,9 @@ final class Agent {
 			try {
 				AiProvider provider = chain.provider(net);
 				prefs.countRequest(p.base, p.model);
-				return provider.chat(system, msgs, new JSONArray(TOOLS));
+				JSONArray tools = new JSONArray(TOOLS);
+				if (ctx != null) McpManager.appendAgentTools(ctx, tools);
+				return provider.chat(system, msgs, tools);
 			} catch (AiProvider.AiError e) {
 				if (cancelled) throw e;
 				long wait = AiChain.waitFor(e, attempt);
@@ -256,6 +264,17 @@ final class Agent {
 		sb.append("For build errors, check build.gradle, app/build.gradle, gradle.properties, gradle/wrapper/gradle-wrapper.properties and .github/workflows first, then fix the cause directly. ");
 		sb.append("Do not open files that are unrelated to the task. ");
 		sb.append("When you are done, reply with a short summary (at most 5 lines) in the language the user wrote in.\n\n");
+		if (ctx != null) {
+			java.util.List<McpManager.AgentToolBinding> mcpTools = McpManager.activeAgentTools(ctx);
+			if (!mcpTools.isEmpty()) {
+				sb.append("External MCP tools connected (call mcp__* tools directly when helpful): ");
+				for (int i = 0; i < mcpTools.size() && i < 20; i++) {
+					if (i > 0) sb.append(", ");
+					sb.append(mcpTools.get(i).agentName);
+				}
+				sb.append("\n\n");
+			}
+		}
 		sb.append(host.context());
 		for (String nm : new String[]{"CLAUDE.md", "AGENTS.md"}) {
 			File f = new File(proj, nm);
@@ -387,6 +406,12 @@ final class Agent {
 			if (!Fs.write(f, content)) return "Error: write failed";
 			host.edited(f);
 			return "OK: wrote " + path;
+		}
+		if (name.startsWith("mcp__") && ctx != null) {
+			McpManager.AgentToolBinding b = McpManager.findBinding(ctx, name);
+			if (b == null) return "Error: MCP tool not connected (" + name + ")";
+			host.log("tool", "mcp " + b.server.name + " / " + b.tool.name);
+			return McpManager.callTool(b.server, b.tool.name, a);
 		}
 		return "Error: unknown tool " + name;
 	}

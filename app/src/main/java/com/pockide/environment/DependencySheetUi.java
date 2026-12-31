@@ -21,13 +21,16 @@ import java.util.concurrent.ExecutorService;
 
 /**
  * Liquid Glass Dependency Manager sheet: inspect declared Gradle / TOML libraries,
- * add curated Android/Compose presets, or search Maven Central & Google Maven live.
+ * filter curated Android/Compose presets by category, edit versions inline, search
+ * Maven Central & Google Maven live, and auto-sync resolved Maven cache on device.
  */
 final class DependencySheetUi {
 
 	interface Callback {
 		void onGradleModified(File gradleFile, String message);
 	}
+
+	private static final String[] CATEGORIES = {"All", "Compose", "Network", "Data", "Async", "JSON", "Testing", "Utility"};
 
 	private DependencySheetUi() {}
 
@@ -42,11 +45,17 @@ final class DependencySheetUi {
 		final Handler main = new Handler(Looper.getMainLooper());
 		final float d = act.getResources().getDisplayMetrics().density;
 		final Sheet sh = new Sheet(act, th).title("Dependency Manager",
-				Fs.rel(projectDir, gradle) + "  ·  BOM & Version Catalog aware");
+				Fs.rel(projectDir, gradle) + "  ·  Auto-Sync Cache & BOM aware");
 
-		final LinearLayout resultsBox = col(act);
-		final LinearLayout declaredBox = col(act);
-		final LinearLayout presetsBox = col(act);
+		final LinearLayout syncBanner = card(act, th, d, true);
+		final TextView syncStatusTv = tv(act, "Gradle cache idle — tap Sync Cache to resolve offline artifacts.", 12, th.fg, false);
+		syncBanner.addView(syncStatusTv, new LinearLayout.LayoutParams(0, -2, 1f));
+		final TextView syncNowBtn = pillBtn(act, th, d, "Sync Cache", true);
+		syncNowBtn.setMinimumHeight((int) (48 * d));
+		LinearLayout.LayoutParams snlp = new LinearLayout.LayoutParams(-2, -2);
+		snlp.leftMargin = (int) (8 * d);
+		syncBanner.addView(syncNowBtn, snlp);
+		sh.add(syncBanner, 4);
 
 		// Search bar row
 		LinearLayout searchRow = new LinearLayout(act);
@@ -60,7 +69,51 @@ final class DependencySheetUi {
 		searchRow.addView(searchBtn, sbl);
 		sh.add(searchRow, 4);
 
+		final LinearLayout resultsBox = col(act);
+		final LinearLayout catBox = col(act);
+		final LinearLayout presetsBox = col(act);
+		final LinearLayout declaredBox = col(act);
+		final String[] selectedCategory = {"All"};
+
 		sh.add(resultsBox, 6);
+
+		final Runnable runAutoSync = () -> {
+			syncStatusTv.setText("Syncing Maven cache…");
+			syncStatusTv.setTextColor(th.accent);
+			io.execute(() -> {
+				try {
+					File work = new File(act.getCacheDir(), "localbuild/" + projectDir.getName().replaceAll("[^A-Za-z0-9._-]", "_"));
+					work.mkdirs();
+					PcProject p = new PcProject();
+					p.workDir = work;
+					if (!PcMavenResolver.hasDependencies(projectDir)) {
+						main.post(() -> {
+							syncStatusTv.setText("No external Maven dependencies to resolve.");
+							syncStatusTv.setTextColor(th.muted);
+						});
+						return;
+					}
+					final int resolved = PcMavenResolver.resolve(projectDir, work, p, new PcLog() {
+						@Override public void d(String tag, String m) {}
+						@Override public void w(String tag, String m) {}
+						@Override public void e(String tag, String m) {}
+						@Override public void progress(final String m) {
+							main.post(() -> syncStatusTv.setText(m));
+						}
+					});
+					main.post(() -> {
+						syncStatusTv.setText("Synced " + resolved + " artifact(s) ready for build.");
+						syncStatusTv.setTextColor(th.accent);
+					});
+				} catch (final Throwable ex) {
+					main.post(() -> {
+						syncStatusTv.setText("Sync warning: " + ex.getMessage());
+						syncStatusTv.setTextColor(th.error);
+					});
+				}
+			});
+		};
+		syncNowBtn.setOnClickListener(v -> runAutoSync.run());
 
 		final Runnable[] refreshUi = {null};
 
@@ -75,16 +128,37 @@ final class DependencySheetUi {
 			Fs.write(gradle, out);
 			String label = hit.version != null && hit.version.length() > 0 ? hit.artifact + " " + hit.version : hit.artifact;
 			if (cb != null) cb.onGradleModified(gradle, "Added " + label);
-			Toast.makeText(act, "Added " + label, Toast.LENGTH_SHORT).show();
+			Toast.makeText(act, "Added " + label + " · auto-syncing", Toast.LENGTH_SHORT).show();
 			if (refreshUi[0] != null) refreshUi[0].run();
+			runAutoSync.run();
 		};
 
 		refreshUi[0] = () -> {
 			declaredBox.removeAllViews();
 			presetsBox.removeAllViews();
+			catBox.removeAllViews();
+
+			HorizontalScrollView chs = new HorizontalScrollView(act);
+			chs.setHorizontalScrollBarEnabled(false);
+			LinearLayout cRow = new LinearLayout(act);
+			for (final String cat : CATEGORIES) {
+				boolean on = cat.equals(selectedCategory[0]);
+				TextView ct = pillBtn(act, th, d, cat, on);
+				ct.setMinimumHeight((int) (48 * d));
+				ct.setOnClickListener(v -> {
+					selectedCategory[0] = cat;
+					refreshUi[0].run();
+				});
+				LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+				clp.rightMargin = (int) (6 * d);
+				cRow.addView(ct, clp);
+			}
+			chs.addView(cRow);
+			catBox.addView(chs);
+
 			ArrayList<MavenLibs.DeclaredDep> deps = MavenLibs.parseDeclared(projectDir);
 			HashSet<String> present = new HashSet<String>();
-			for (MavenLibs.DeclaredDep dep : deps) {
+			for (final MavenLibs.DeclaredDep dep : deps) {
 				present.add(dep.group + ":" + dep.artifact);
 				LinearLayout row = card(act, th, d, false);
 				LinearLayout mid = col(act);
@@ -98,6 +172,9 @@ final class DependencySheetUi {
 				String badgeText = dep.isPlatform ? "BOM · " + dep.version
 						: (dep.alias.length() > 0 ? dep.alias + " · " + dep.version : dep.version);
 				TextView badge = badge(act, th, d, badgeText);
+				if (!dep.isPlatform && dep.alias.isEmpty() && !"BOM".equals(dep.version)) {
+					badge.setOnClickListener(v -> promptEditVersion(act, th, gradle, dep, cb, refreshUi[0], runAutoSync));
+				}
 				top.addView(badge);
 				mid.addView(top);
 
@@ -118,6 +195,7 @@ final class DependencySheetUi {
 						if (cb != null) cb.onGradleModified(gradle, "Removed " + dep.artifact);
 						Toast.makeText(act, "Removed " + dep.artifact, Toast.LENGTH_SHORT).show();
 						refreshUi[0].run();
+						runAutoSync.run();
 					} else {
 						Toast.makeText(act, "Edit " + gradle.getName() + " directly to remove this line", Toast.LENGTH_SHORT).show();
 					}
@@ -134,18 +212,17 @@ final class DependencySheetUi {
 				declaredBox.addView(tv(act, "No dependencies declared yet.", 13, th.muted, false));
 			}
 
-			// Popular curated Android & Compose presets horizontal strip + list
 			HorizontalScrollView phs = new HorizontalScrollView(act);
 			phs.setHorizontalScrollBarEnabled(false);
 			LinearLayout pRow = new LinearLayout(act);
 			for (final MavenLibs.Preset p : MavenLibs.PRESETS) {
+				if (!"All".equals(selectedCategory[0]) && !selectedCategory[0].equalsIgnoreCase(p.category)) continue;
 				boolean already = present.contains(p.group + ":" + p.artifact);
 				LinearLayout pc = col(act);
 				pc.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
 				pc.setMinimumHeight((int) (80 * d));
-				GradientDrawable pbg = shape(already ? alpha(th.accent, 0x1E) : th.surface, 14 * d,
-						already ? th.accent : th.border, d);
-				pc.setBackground(pbg);
+				pc.setBackground(shape(already ? alpha(th.accent, 0x1E) : th.surface, 14 * d,
+						already ? th.accent : th.border, d));
 
 				LinearLayout pt = new LinearLayout(act);
 				pt.setGravity(Gravity.CENTER_VERTICAL);
@@ -168,7 +245,7 @@ final class DependencySheetUi {
 				if (!already) {
 					pc.setOnClickListener(v -> addHit.accept(p.toHit()));
 				}
-				LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams((int) (156 * d), -2);
+				LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams((int) (160 * d), -2);
 				plp.rightMargin = (int) (8 * d);
 				pRow.addView(pc, plp);
 			}
@@ -226,11 +303,33 @@ final class DependencySheetUi {
 		});
 
 		refreshUi[0].run();
-		sh.label("Quick-add libraries");
+		sh.label("Browse by category");
+		sh.add(catBox, 2);
 		sh.add(presetsBox, 2);
-		sh.label("Declared in " + gradle.getName());
+		sh.label("Declared in " + gradle.getName() + " (tap version to edit)");
 		sh.add(declaredBox, 2);
 		sh.done("Close").show();
+	}
+
+	private static void promptEditVersion(Activity act, VTheme th, File gradle, MavenLibs.DeclaredDep dep,
+										  Callback cb, Runnable refresh, Runnable sync) {
+		final Sheet s = new Sheet(act, th).title("Update Dependency Version", dep.group + ":" + dep.artifact);
+		final EditText verIn = s.input("Version", dep.version);
+		s.add(verIn, 6);
+		s.buttons("Cancel", "Save & Sync", () -> {
+			String nv = verIn.getText().toString().trim();
+			String out = MavenLibs.replaceVersion(Fs.read(gradle), dep.group, dep.artifact, nv);
+			if (out != null) {
+				Fs.write(gradle, out);
+				if (cb != null) cb.onGradleModified(gradle, "Updated " + dep.artifact + " -> " + nv);
+				Toast.makeText(act, "Updated " + dep.artifact + " to " + nv, Toast.LENGTH_SHORT).show();
+				refresh.run();
+				sync.run();
+				return true;
+			}
+			Toast.makeText(act, "Could not update version inline", Toast.LENGTH_SHORT).show();
+			return false;
+		}).show();
 	}
 
 	private static LinearLayout col(Activity act) {
@@ -264,7 +363,7 @@ final class DependencySheetUi {
 
 	private static TextView badge(Activity act, VTheme th, float d, String label) {
 		TextView b = tv(act, label, 10, th.accent, true);
-		b.setPadding((int) (7 * d), (int) (2 * d), (int) (7 * d), (int) (2 * d));
+		b.setPadding((int) (8 * d), (int) (4 * d), (int) (8 * d), (int) (4 * d));
 		b.setBackground(shape(alpha(th.accent, 0x22), 8 * d, 0, d));
 		return b;
 	}

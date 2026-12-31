@@ -80,6 +80,12 @@ final class WebSplitPreview {
 		errBadge.setVisibility(View.GONE);
 		hdr.addView(errBadge);
 
+		TextView inspect = miniBtn("Inspect", th.accent, v -> {
+			if (preview != null) preview.toggleInspector(PreviewView.TAB_DOM);
+		});
+		inspect.setContentDescription("Inspect HTML CSS JS");
+		hdr.addView(inspect);
+
 		TextView reload = miniBtn("↻", th.fg, v -> reloadNow());
 		reload.setContentDescription("Reload preview");
 		hdr.addView(reload);
@@ -91,7 +97,7 @@ final class WebSplitPreview {
 		close.setContentDescription("Close split preview");
 		hdr.addView(close);
 
-		root.addView(hdr, new LinearLayout.LayoutParams(-1, dp(40)));
+		root.addView(hdr, new LinearLayout.LayoutParams(-1, dp(42)));
 
 		preview = new PreviewView(ctx, th);
 		preview.setOnErrors(() -> {

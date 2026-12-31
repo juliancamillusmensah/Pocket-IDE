@@ -23,8 +23,8 @@ final class OutlineSheetUi {
 	}
 
 	private static final int KIND_ALL = -1;
-	private static final int GREEN = 0xFF34C759;
-	private static final int INFO = 0xFF38BDF8;
+	private static final int GREEN = 0xFF2EBD59;
+	private static final int INFO = 0xFF60A5FA;
 
 	private final Activity act;
 	private final VTheme th;

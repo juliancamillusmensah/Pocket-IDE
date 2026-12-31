@@ -56,15 +56,28 @@ final class Complete {
 
 	private static final Pattern PKG_PAT = Pattern.compile("^\\s*package\\s+([A-Za-z0-9_.]+)\\s*;?", Pattern.MULTILINE);
 	private static final HashMap<String, LinkedHashMap<String, String>> SNIPS = new HashMap<String, LinkedHashMap<String, String>>();
+	private static final HashMap<String, HashMap<String, String>> SNIP_DESC = new HashMap<String, HashMap<String, String>>();
 	private static final LinkedHashMap<String, String> STANDARD_IMPORTS = new LinkedHashMap<String, String>();
 
 	private static void sn(String lang, String trigger, String body) {
+		sn(lang, trigger, body, "");
+	}
+
+	private static void sn(String lang, String trigger, String body, String desc) {
 		LinkedHashMap<String, String> m = SNIPS.get(lang);
 		if (m == null) {
 			m = new LinkedHashMap<String, String>();
 			SNIPS.put(lang, m);
 		}
 		m.put(trigger, body);
+		if (desc != null && desc.length() > 0) {
+			HashMap<String, String> dm = SNIP_DESC.get(lang);
+			if (dm == null) {
+				dm = new HashMap<String, String>();
+				SNIP_DESC.put(lang, dm);
+			}
+			dm.put(trigger, desc);
+		}
 	}
 
 	private static void std(String fqn) {
@@ -96,29 +109,50 @@ final class Complete {
 		sn("java", "prefs", "SharedPreferences prefs = getSharedPreferences(\"$0\", MODE_PRIVATE);");
 		sn("java", "intent", "Intent intent = new Intent(this, $0.class);\nstartActivity(intent);");
 		sn("java", "runnable", "new Runnable() {\n\t@Override\n\tpublic void run() {\n\t\t$0\n\t}\n}");
-		sn("java", "find", "findViewById(R.id.$0)");
-		sn("kotlin", "main", "fun main() {\n\t$0\n}");
-		sn("kotlin", "fun", "fun $0() {\n\t\n}");
-		sn("kotlin", "println", "println($0)");
-		sn("kotlin", "val", "val $0 = ");
-		sn("kotlin", "var", "var $0 = ");
-		sn("kotlin", "for", "for (i in 0 until $0) {\n\t\n}");
-		sn("kotlin", "foreach", "for (item in $0) {\n\t\n}");
-		sn("kotlin", "if", "if ($0) {\n\t\n}");
-		sn("kotlin", "ifelse", "if ($0) {\n\t\n} else {\n\t\n}");
-		sn("kotlin", "when", "when ($0) {\n\t1 -> {}\n\telse -> {}\n}");
-		sn("kotlin", "class", "class $0 {\n\t\n}");
-		sn("kotlin", "object", "object $0 {\n\t\n}");
-		sn("kotlin", "companion", "companion object {\n\t$0\n}");
-		sn("kotlin", "data", "data class $0(val name: String)");
-		sn("kotlin", "composable", "@Composable\nfun $0() {\n\t\n}");
-		sn("kotlin", "remember", "var $0 by remember { mutableStateOf(\"\") }");
-		sn("kotlin", "launch", "lifecycleScope.launch {\n\t$0\n}");
-		sn("kotlin", "list", "val $0 = mutableListOf<String>()");
-		sn("kotlin", "map", "val $0 = mutableMapOf<String, Any>()");
-		sn("kotlin", "try", "try {\n\t$0\n} catch (e: Exception) {\n\te.printStackTrace()\n}");
-		sn("kotlin", "lateinit", "lateinit var $0: String");
-		sn("kotlin", "toast", "Toast.makeText(this, \"$0\", Toast.LENGTH_SHORT).show()");
+		sn("java", "find", "findViewById(R.id.$0)", "Find View by ID");
+		sn("java", "alertdialog", "new AlertDialog.Builder(this)\n\t.setTitle(\"$0\")\n\t.setMessage(\"\")\n\t.setPositiveButton(\"OK\", null)\n\t.show();", "AlertDialog builder");
+		sn("java", "handler", "new Handler(Looper.getMainLooper()).post(() -> {\n\t$0\n});", "Post to main thread");
+		sn("java", "thread", "new Thread(() -> {\n\t$0\n}).start();", "Background thread");
+		sn("kotlin", "main", "fun main() {\n\t$0\n}", "Kotlin main entry");
+		sn("kotlin", "fun", "fun $0() {\n\t\n}", "Function declaration");
+		sn("kotlin", "suspend", "suspend fun $0() = withContext(Dispatchers.IO) {\n\t\n}", "Suspend IO function");
+		sn("kotlin", "println", "println($0)", "Print line to stdout");
+		sn("kotlin", "val", "val $0 = ", "Immutable value");
+		sn("kotlin", "var", "var $0 = ", "Mutable variable");
+		sn("kotlin", "for", "for (i in 0 until $0) {\n\t\n}", "Range loop");
+		sn("kotlin", "foreach", "for (item in $0) {\n\t\n}", "Iterate items");
+		sn("kotlin", "if", "if ($0) {\n\t\n}", "If block");
+		sn("kotlin", "ifelse", "if ($0) {\n\t\n} else {\n\t\n}", "If / else block");
+		sn("kotlin", "when", "when ($0) {\n\t1 -> {}\n\telse -> {}\n}", "When expression");
+		sn("kotlin", "class", "class $0 {\n\t\n}", "Class declaration");
+		sn("kotlin", "object", "object $0 {\n\t\n}", "Singleton object");
+		sn("kotlin", "companion", "companion object {\n\t$0\n}", "Companion object");
+		sn("kotlin", "data", "data class $0(val name: String)", "Data class");
+		sn("kotlin", "sealed", "sealed interface $0 {\n\tdata object Loading : $0\n\tdata class Ready(val value: String) : $0\n}", "Sealed hierarchy");
+		sn("kotlin", "enum", "enum class $0 {\n\tFIRST, SECOND\n}", "Enum class");
+		sn("kotlin", "composable", "@Composable\nfun $0(modifier: Modifier = Modifier) {\n\t\n}", "Compose component");
+		sn("kotlin", "column", "Column(modifier = Modifier.$0fillMaxWidth()) {\n\t\n}", "Compose Column");
+		sn("kotlin", "row", "Row(\n\tmodifier = Modifier.fillMaxWidth(),\n\tverticalAlignment = Alignment.CenterVertically\n) {\n\t$0\n}", "Compose Row");
+		sn("kotlin", "box", "Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {\n\t$0\n}", "Compose Box");
+		sn("kotlin", "scaffold", "Scaffold(\n\ttopBar = { TopAppBar(title = { Text(\"$0\") }) }\n) { padding ->\n\tColumn(modifier = Modifier.padding(padding)) {\n\t\t\n\t}\n}", "Material 3 Scaffold");
+		sn("kotlin", "lazycolumn", "LazyColumn(modifier = Modifier.fillMaxSize()) {\n\titems($0) { item ->\n\t\tText(text = item.toString())\n\t}\n}", "Compose LazyColumn");
+		sn("kotlin", "text", "Text(text = \"$0\")", "Compose Text");
+		sn("kotlin", "button", "Button(onClick = { $0 }) {\n\tText(\"Continue\")\n}", "Compose Button");
+		sn("kotlin", "card", "Card(modifier = Modifier.fillMaxWidth()) {\n\tColumn(modifier = Modifier.padding(16.dp)) {\n\t\t$0\n\t}\n}", "Compose M3 Card");
+		sn("kotlin", "state", "var $0 by remember { mutableStateOf(\"\") }", "Compose remember state");
+		sn("kotlin", "remember", "var $0 by remember { mutableStateOf(\"\") }", "Compose remember state");
+		sn("kotlin", "launched", "LaunchedEffect(Unit) {\n\t$0\n}", "Compose LaunchedEffect");
+		sn("kotlin", "launch", "lifecycleScope.launch {\n\t$0\n}", "Launch coroutine");
+		sn("kotlin", "flow", "private val _$0 = MutableStateFlow(\"\")\nval $0: StateFlow<String> = _$0.asStateFlow()", "StateFlow pair");
+		sn("kotlin", "viewmodel", "class $0ViewModel : ViewModel() {\n\t\n}", "AndroidX ViewModel");
+		sn("kotlin", "list", "val $0 = mutableListOf<String>()", "Mutable list");
+		sn("kotlin", "map", "val $0 = mutableMapOf<String, Any>()", "Mutable map");
+		sn("kotlin", "try", "try {\n\t$0\n} catch (e: Exception) {\n\te.printStackTrace()\n}", "Try / catch block");
+		sn("kotlin", "lateinit", "lateinit var $0: String", "Lateinit var");
+		sn("kotlin", "toast", "Toast.makeText(this, \"$0\", Toast.LENGTH_SHORT).show()", "Toast popup");
+		sn("kotlin", "logd", "Log.d(\"TAG\", \"$0\")", "Logcat debug");
+		sn("kotlin", "intent", "val intent = Intent(this, $0::class.java)\nstartActivity(intent)", "Start Activity");
+		sn("kotlin", "prefs", "val prefs = getSharedPreferences(\"$0\", MODE_PRIVATE)", "SharedPreferences");
 		sn("xml", "LinearLayout", "<LinearLayout\n\tandroid:layout_width=\"match_parent\"\n\tandroid:layout_height=\"wrap_content\"\n\tandroid:orientation=\"vertical\">\n\t$0\n</LinearLayout>");
 		sn("xml", "TextView", "<TextView\n\tandroid:id=\"@+id/$0\"\n\tandroid:layout_width=\"wrap_content\"\n\tandroid:layout_height=\"wrap_content\"\n\tandroid:text=\"Hello\" />");
 		sn("xml", "Button", "<Button\n\tandroid:id=\"@+id/$0\"\n\tandroid:layout_width=\"wrap_content\"\n\tandroid:layout_height=\"wrap_content\"\n\tandroid:text=\"Tap\" />");
@@ -256,7 +290,17 @@ final class Complete {
 				"kotlinx.coroutines.CoroutineScope", "kotlinx.coroutines.Dispatchers",
 				"kotlinx.coroutines.Job", "kotlinx.coroutines.flow.Flow",
 				"kotlinx.coroutines.flow.MutableStateFlow", "kotlinx.coroutines.flow.StateFlow",
-				"kotlinx.coroutines.launch", "kotlinx.coroutines.withContext"
+				"kotlinx.coroutines.launch", "kotlinx.coroutines.withContext",
+				"androidx.compose.runtime.Composable", "androidx.compose.runtime.LaunchedEffect",
+				"androidx.compose.runtime.mutableStateOf", "androidx.compose.runtime.remember",
+				"androidx.compose.foundation.layout.Box", "androidx.compose.foundation.layout.Column",
+				"androidx.compose.foundation.layout.Row", "androidx.compose.foundation.layout.Spacer",
+				"androidx.compose.foundation.layout.fillMaxSize", "androidx.compose.foundation.layout.fillMaxWidth",
+				"androidx.compose.foundation.layout.padding", "androidx.compose.foundation.lazy.LazyColumn",
+				"androidx.compose.material3.Button", "androidx.compose.material3.Card",
+				"androidx.compose.material3.MaterialTheme", "androidx.compose.material3.Scaffold",
+				"androidx.compose.material3.Surface", "androidx.compose.material3.Text",
+				"androidx.compose.ui.Alignment", "androidx.compose.ui.Modifier"
 		};
 		for (String fqn : fqns) std(fqn);
 	}
@@ -290,10 +334,12 @@ final class Complete {
 
 		// 1. Language snippets
 		LinkedHashMap<String, String> sm = SNIPS.get(lang.id);
+		HashMap<String, String> dm = SNIP_DESC.get(lang.id);
 		if (sm != null) {
 			for (Map.Entry<String, String> e : sm.entrySet()) {
 				if (e.getKey().toLowerCase(Locale.ROOT).startsWith(lp) && !seen.containsKey(e.getKey())) {
-					out.add(new Item(e.getKey(), e.getValue(), SNIPPET));
+					String desc = dm != null && dm.containsKey(e.getKey()) ? dm.get(e.getKey()) : "snippet";
+					out.add(new Item(e.getKey(), e.getValue(), SNIPPET, desc, ""));
 					seen.put(e.getKey(), true);
 				}
 			}
@@ -330,7 +376,7 @@ final class Complete {
 			for (Map.Entry<String, String> e : STANDARD_IMPORTS.entrySet()) {
 				String simple = e.getKey();
 				String fqn = e.getValue();
-				if (lang == Lang.JAVA && fqn.startsWith("kotlinx.")) continue;
+				if (lang == Lang.JAVA && (fqn.startsWith("kotlinx.") || fqn.startsWith("androidx.compose."))) continue;
 				if (simple.toLowerCase(Locale.ROOT).startsWith(lp) && !seen.containsKey(simple)) {
 					String pkg = fqn.substring(0, fqn.lastIndexOf('.'));
 					stdMatches.add(new Item(simple, simple, CLASS, pkg, fqn));
@@ -372,19 +418,36 @@ final class Complete {
 				return d != 0 ? d : a.compareTo(b);
 			}
 		});
-		for (String w : ws) out.add(new Item(w, w, WORD));
+		for (String w : ws) {
+			out.add(new Item(w, w, WORD));
+			seen.put(w, true);
+		}
 
-		// 6. Fuzzy substring fallback for Android/Java/Kotlin classes when prefix matches leave room
-		if (out.size() < max && lp.length() >= 2 && (lang == Lang.JAVA || lang == Lang.KOTLIN)) {
-			for (Map.Entry<String, String> e : STANDARD_IMPORTS.entrySet()) {
-				if (out.size() >= max) break;
-				String simple = e.getKey();
-				String fqn = e.getValue();
-				if (lang == Lang.JAVA && fqn.startsWith("kotlinx.")) continue;
-				if (!seen.containsKey(simple) && simple.toLowerCase(Locale.ROOT).contains(lp)) {
-					String pkg = fqn.substring(0, fqn.lastIndexOf('.'));
-					out.add(new Item(simple, simple, CLASS, pkg, fqn));
-					seen.put(simple, true);
+		// 6. Fuzzy substring + camelCase subsequence fallback when prefix hits leave room
+		if (out.size() < max && lp.length() >= 2) {
+			if (sm != null) {
+				for (Map.Entry<String, String> e : sm.entrySet()) {
+					if (out.size() >= max) break;
+					String key = e.getKey();
+					if (!seen.containsKey(key) && isSubsequence(lp, key.toLowerCase(Locale.ROOT))) {
+						String desc = dm != null && dm.containsKey(key) ? dm.get(key) : "snippet";
+						out.add(new Item(key, e.getValue(), SNIPPET, desc, ""));
+						seen.put(key, true);
+					}
+				}
+			}
+			if (lang == Lang.JAVA || lang == Lang.KOTLIN) {
+				for (Map.Entry<String, String> e : STANDARD_IMPORTS.entrySet()) {
+					if (out.size() >= max) break;
+					String simple = e.getKey();
+					String fqn = e.getValue();
+					if (lang == Lang.JAVA && (fqn.startsWith("kotlinx.") || fqn.startsWith("androidx.compose."))) continue;
+					String lowS = simple.toLowerCase(Locale.ROOT);
+					if (!seen.containsKey(simple) && (lowS.contains(lp) || isSubsequence(lp, lowS))) {
+						String pkg = fqn.substring(0, fqn.lastIndexOf('.'));
+						out.add(new Item(simple, simple, CLASS, pkg, fqn));
+						seen.put(simple, true);
+					}
 				}
 			}
 		}
@@ -394,11 +457,118 @@ final class Complete {
 		return out;
 	}
 
+	static boolean isSubsequence(String patternLower, String candidateLower) {
+		if (patternLower == null || candidateLower == null || patternLower.length() == 0) return false;
+		if (patternLower.length() > candidateLower.length()) return false;
+		int pi = 0;
+		for (int ci = 0; ci < candidateLower.length() && pi < patternLower.length(); ci++) {
+			if (candidateLower.charAt(ci) == patternLower.charAt(pi)) pi++;
+		}
+		return pi == patternLower.length();
+	}
+
+	/** Infers the simple type of a local variable, field, or parameter declared in {@code source}. */
+	static String inferReceiverType(String source, Lang lang, String receiver) {
+		if (source == null || receiver == null || receiver.trim().length() == 0 || lang == null) return "";
+		String var = receiver.trim();
+		String scan = source.length() > 250_000 ? source.substring(0, 250_000) : source;
+		String qVar = Pattern.quote(var);
+
+		if (lang == Lang.KOTLIN) {
+			Matcher typed = Pattern.compile("(?:val|var)\\s+" + qVar + "\\s*:\\s*([A-Za-z_][A-Za-z0-9_]*)").matcher(scan);
+			if (typed.find()) return normalizeType(typed.group(1));
+			Matcher param = Pattern.compile("\\b" + qVar + "\\s*:\\s*([A-Za-z_][A-Za-z0-9_]*)").matcher(scan);
+			if (param.find()) return normalizeType(param.group(1));
+			Matcher assign = Pattern.compile("(?:val|var)\\s+" + qVar + "\\s*=\\s*([^\\n;]+)").matcher(scan);
+			if (assign.find()) return inferRhsType(assign.group(1));
+		} else if (lang == Lang.JAVA) {
+			Matcher typed = Pattern.compile("\\b([A-Za-z_][A-Za-z0-9_]*)(?:<[^\\n>{};]+>)?\\s+" + qVar + "\\s*(?:=|;|,|\\))").matcher(scan);
+			while (typed.find()) {
+				String t = typed.group(1);
+				if (!"return".equals(t) && !"new".equals(t) && !"throw".equals(t) && !"var".equals(t)) {
+					return normalizeType(t);
+				}
+			}
+			Matcher assign = Pattern.compile("\\b" + qVar + "\\s*=\\s*([^\\n;]+)").matcher(scan);
+			if (assign.find()) return inferRhsType(assign.group(1));
+		} else if (lang == Lang.JS || lang == Lang.TS) {
+			Matcher assign = Pattern.compile("(?:const|let|var)\\s+" + qVar + "\\s*=\\s*([^\\n;]+)").matcher(scan);
+			if (assign.find()) return inferJsRhsType(assign.group(1));
+		}
+
+		// Helpful name heuristics when type isn't explicitly declared nearby
+		String low = var.toLowerCase(Locale.ROOT);
+		if (low.equals("intent") || low.endsWith("intent")) return "Intent";
+		if (low.equals("prefs") || low.contains("sharedpref")) return "SharedPreferences";
+		if (low.equals("sb") || low.contains("builder")) return "StringBuilder";
+		if (low.equals("list") || low.equals("items")) return "List";
+		if (low.equals("map") || low.equals("dict")) return "Map";
+		if (low.equals("json") || low.equals("obj")) return "JSONObject";
+		if (low.equals("file") || low.equals("dir")) return "File";
+		if (low.equals("ctx") || low.equals("context")) return "Context";
+		if (low.contains("textview") || low.equals("tv")) return "TextView";
+		if (low.contains("edittext") || low.equals("et") || low.contains("input")) return "EditText";
+		if (low.contains("button") || low.equals("btn")) return "Button";
+		if (low.equals("view") || low.endsWith("view")) return "View";
+		return "";
+	}
+
+	private static String inferRhsType(String rhs) {
+		if (rhs == null) return "";
+		String r = rhs.trim();
+		if (r.startsWith("\"")) return "String";
+		if (r.contains("findViewById<")) {
+			int a = r.indexOf("findViewById<") + 13;
+			int b = r.indexOf('>', a);
+			if (b > a) return normalizeType(r.substring(a, b));
+		}
+		if (r.contains("findViewById(")) return "View";
+		if (r.contains("getSharedPreferences")) return "SharedPreferences";
+		if (r.contains("mutableListOf") || r.contains("listOf") || r.contains("arrayListOf") || r.contains("ArrayList")) return "List";
+		if (r.contains("mutableMapOf") || r.contains("hashMapOf") || r.contains("mapOf") || r.contains("HashMap")) return "Map";
+		if (r.contains("StringBuilder")) return "StringBuilder";
+		if (r.contains("JSONObject")) return "JSONObject";
+		if (r.contains("JSONArray")) return "JSONArray";
+		if (r.contains("Intent(") || r.contains("new Intent")) return "Intent";
+		if (r.contains("File(") || r.contains("new File")) return "File";
+		Matcher ctor = Pattern.compile("(?:new\\s+)?([A-Z][A-Za-z0-9_]*)\\s*[<(]").matcher(r);
+		if (ctor.find()) return normalizeType(ctor.group(1));
+		return "";
+	}
+
+	private static String inferJsRhsType(String rhs) {
+		if (rhs == null) return "";
+		String r = rhs.trim();
+		if (r.startsWith("[") || r.contains("new Array") || r.contains(".split(")) return "Array";
+		if (r.contains("getElementById") || r.contains("querySelector(") || r.contains("createElement")) return "Element";
+		if (r.contains("fetch(")) return "Response";
+		if (r.startsWith("\"") || r.startsWith("'") || r.startsWith("`")) return "String";
+		return "";
+	}
+
+	private static String normalizeType(String raw) {
+		if (raw == null) return "";
+		String t = raw.trim();
+		if (t.endsWith("?")) t = t.substring(0, t.length() - 1);
+		if (t.equals("ArrayList") || t.equals("MutableList") || t.equals("List")) return "List";
+		if (t.equals("HashMap") || t.equals("LinkedHashMap") || t.equals("MutableMap") || t.equals("Map")) return "Map";
+		if (t.equals("MaterialButton") || t.equals("AppCompatButton") || t.equals("Button")) return "Button";
+		if (t.equals("AppCompatTextView") || t.equals("TextView")) return "TextView";
+		if (t.equals("AppCompatEditText") || t.equals("TextInputEditText") || t.equals("EditText")) return "EditText";
+		if (t.equals("AppCompatActivity") || t.equals("ComponentActivity") || t.equals("Activity")) return "Context";
+		return t;
+	}
+
 	/** Dot-access member suggestions triggered when the user types e.g. {@code console.}, {@code document.}, or {@code view.}. */
 	static ArrayList<Item> suggestMembers(Lang lang, String receiver, String prefix, int max) {
+		return suggestMembers(lang, receiver, prefix, "", max);
+	}
+
+	static ArrayList<Item> suggestMembers(Lang lang, String receiver, String prefix, String inferredType, int max) {
 		ArrayList<Item> out = new ArrayList<Item>();
 		if (lang == null) return out;
 		String r = receiver == null ? "" : receiver.trim().toLowerCase(Locale.ROOT);
+		String t = inferredType == null ? "" : inferredType.trim();
 		String lp = prefix == null ? "" : prefix.toLowerCase(Locale.ROOT);
 		ArrayList<Item> pool = new ArrayList<Item>();
 
@@ -428,6 +598,31 @@ final class Complete {
 			} else if (r.equals("json")) {
 				addMem(pool, "parse()", "parse($0)", "any");
 				addMem(pool, "stringify()", "stringify($0)", "string");
+			} else if ("Array".equals(t)) {
+				addMem(pool, "length", "length", "number");
+				addMem(pool, "push()", "push($0)", "number");
+				addMem(pool, "pop()", "pop()", "T?");
+				addMem(pool, "map()", "map((item) => $0)", "Array");
+				addMem(pool, "filter()", "filter((item) => $0)", "Array");
+				addMem(pool, "find()", "find((item) => $0)", "T?");
+				addMem(pool, "reduce()", "reduce((acc, cur) => $0, 0)", "any");
+				addMem(pool, "forEach()", "forEach((item) => {\n\t$0\n})", "void");
+				addMem(pool, "includes()", "includes($0)", "boolean");
+				addMem(pool, "join()", "join('$0')", "string");
+			} else if ("Element".equals(t)) {
+				addMem(pool, "textContent", "textContent = '$0'", "string");
+				addMem(pool, "innerHTML", "innerHTML = '$0'", "string");
+				addMem(pool, "value", "value", "string");
+				addMem(pool, "classList.add()", "classList.add('$0')", "DOMTokenList");
+				addMem(pool, "classList.toggle()", "classList.toggle('$0')", "DOMTokenList");
+				addMem(pool, "setAttribute()", "setAttribute('$0', '')", "void");
+				addMem(pool, "addEventListener()", "addEventListener('$0', (e) => {\n\t\n})", "void");
+				addMem(pool, "querySelector()", "querySelector('$0')", "Element");
+			} else if ("Response".equals(t)) {
+				addMem(pool, "ok", "ok", "boolean");
+				addMem(pool, "status", "status", "number");
+				addMem(pool, "json()", "json()", "Promise");
+				addMem(pool, "text()", "text()", "Promise<string>");
 			} else {
 				addMem(pool, "length", "length", "number");
 				addMem(pool, "forEach()", "forEach((item) => {\n\t$0\n})", "void");
@@ -435,6 +630,7 @@ final class Complete {
 				addMem(pool, "filter()", "filter((item) => $0)", "Array");
 				addMem(pool, "push()", "push($0)", "number");
 				addMem(pool, "trim()", "trim()", "string");
+				addMem(pool, "split()", "split('$0')", "Array");
 				addMem(pool, "addEventListener()", "addEventListener('$0', (e) => {\n\t\n})", "void");
 				addMem(pool, "textContent", "textContent = '$0'", "string");
 				addMem(pool, "innerHTML", "innerHTML = '$0'", "string");
@@ -484,6 +680,105 @@ final class Complete {
 				addMem(pool, "sort()", "sort($0)", "void");
 				addMem(pool, "reverse()", "reverse($0)", "void");
 				addMem(pool, "emptyList()", "emptyList()", "List");
+			} else if ("String".equals(t)) {
+				addMem(pool, lang == Lang.KOTLIN ? "length" : "length()", lang == Lang.KOTLIN ? "length" : "length()", "int");
+				addMem(pool, "isEmpty()", "isEmpty()", "boolean");
+				addMem(pool, "trim()", "trim()", "String");
+				addMem(pool, "substring()", "substring($0)", "String");
+				addMem(pool, "split()", "split(\"$0\")", lang == Lang.KOTLIN ? "List" : "String[]");
+				addMem(pool, "replace()", "replace(\"$0\", \"\")", "String");
+				addMem(pool, "contains()", "contains(\"$0\")", "boolean");
+				addMem(pool, "startsWith()", "startsWith(\"$0\")", "boolean");
+				if (lang == Lang.KOTLIN) {
+					addMem(pool, "lowercase()", "lowercase()", "String");
+					addMem(pool, "uppercase()", "uppercase()", "String");
+					addMem(pool, "toIntOrNull()", "toIntOrNull()", "Int?");
+				} else {
+					addMem(pool, "toLowerCase()", "toLowerCase(Locale.ROOT)", "String");
+					addMem(pool, "equals()", "equals($0)", "boolean");
+				}
+			} else if ("StringBuilder".equals(t)) {
+				addMem(pool, "append()", "append($0)", "StringBuilder");
+				addMem(pool, "insert()", "insert(0, $0)", "StringBuilder");
+				addMem(pool, "toString()", "toString()", "String");
+				addMem(pool, lang == Lang.KOTLIN ? "length" : "length()", lang == Lang.KOTLIN ? "length" : "length()", "int");
+				if (lang == Lang.KOTLIN) addMem(pool, "clear()", "clear()", "StringBuilder");
+			} else if ("List".equals(t)) {
+				addMem(pool, lang == Lang.KOTLIN ? "size" : "size()", lang == Lang.KOTLIN ? "size" : "size()", "int");
+				addMem(pool, "add()", "add($0)", "boolean");
+				addMem(pool, "get()", "get($0)", "T");
+				addMem(pool, "isEmpty()", "isEmpty()", "boolean");
+				addMem(pool, "contains()", "contains($0)", "boolean");
+				addMem(pool, "clear()", "clear()", "void");
+				if (lang == Lang.KOTLIN) {
+					addMem(pool, "forEach { }", "forEach { $0 }", "Unit");
+					addMem(pool, "map { }", "map { $0 }", "List");
+					addMem(pool, "filter { }", "filter { $0 }", "List");
+					addMem(pool, "firstOrNull()", "firstOrNull()", "T?");
+					addMem(pool, "joinToString()", "joinToString(\"$0\")", "String");
+				}
+			} else if ("Map".equals(t)) {
+				addMem(pool, lang == Lang.KOTLIN ? "size" : "size()", lang == Lang.KOTLIN ? "size" : "size()", "int");
+				addMem(pool, "put()", "put($0)", "V?");
+				addMem(pool, "get()", "get($0)", "V?");
+				addMem(pool, "containsKey()", "containsKey($0)", "boolean");
+				addMem(pool, "remove()", "remove($0)", "V?");
+				addMem(pool, lang == Lang.KOTLIN ? "keys" : "keySet()", lang == Lang.KOTLIN ? "keys" : "keySet()", "Set");
+				addMem(pool, "isEmpty()", "isEmpty()", "boolean");
+			} else if ("Intent".equals(t)) {
+				addMem(pool, "putExtra()", "putExtra(\"$0\", \"\")", "Intent");
+				addMem(pool, "getStringExtra()", "getStringExtra(\"$0\")", "String?");
+				addMem(pool, "getIntExtra()", "getIntExtra(\"$0\", 0)", "int");
+				addMem(pool, "getBooleanExtra()", "getBooleanExtra(\"$0\", false)", "boolean");
+				addMem(pool, "addFlags()", "addFlags(Intent.$0)", "Intent");
+			} else if ("SharedPreferences".equals(t)) {
+				addMem(pool, "getString()", "getString(\"$0\", \"\")", "String?");
+				addMem(pool, "getInt()", "getInt(\"$0\", 0)", "int");
+				addMem(pool, "getBoolean()", "getBoolean(\"$0\", false)", "boolean");
+				addMem(pool, "edit()", "edit().putString(\"$0\", \"\").apply()", "Editor");
+				addMem(pool, "contains()", "contains(\"$0\")", "boolean");
+			} else if ("JSONObject".equals(t)) {
+				addMem(pool, "optString()", "optString(\"$0\")", "String");
+				addMem(pool, "optInt()", "optInt(\"$0\", 0)", "int");
+				addMem(pool, "optBoolean()", "optBoolean(\"$0\", false)", "boolean");
+				addMem(pool, "put()", "put(\"$0\", \"\")", "JSONObject");
+				addMem(pool, "has()", "has(\"$0\")", "boolean");
+				addMem(pool, "getJSONArray()", "getJSONArray(\"$0\")", "JSONArray");
+			} else if ("JSONArray".equals(t)) {
+				addMem(pool, "length()", "length()", "int");
+				addMem(pool, "getJSONObject()", "getJSONObject($0)", "JSONObject");
+				addMem(pool, "optString()", "optString($0)", "String");
+				addMem(pool, "put()", "put($0)", "JSONArray");
+			} else if ("File".equals(t)) {
+				addMem(pool, "exists()", "exists()", "boolean");
+				addMem(pool, "isFile()", "isFile()", "boolean");
+				addMem(pool, "mkdirs()", "mkdirs()", "boolean");
+				if (lang == Lang.KOTLIN) {
+					addMem(pool, "readText()", "readText()", "String");
+					addMem(pool, "writeText()", "writeText($0)", "Unit");
+				}
+				addMem(pool, "listFiles()", "listFiles()", "File[]");
+				addMem(pool, "delete()", "delete()", "boolean");
+			} else if ("View".equals(t) || "TextView".equals(t) || "Button".equals(t) || "EditText".equals(t) || "RecyclerView".equals(t)) {
+				if ("TextView".equals(t) || "Button".equals(t) || "EditText".equals(t)) {
+					addMem(pool, lang == Lang.KOTLIN ? "text" : "setText()", lang == Lang.KOTLIN ? "text = \"$0\"" : "setText(\"$0\")", "CharSequence");
+					if ("EditText".equals(t)) {
+						addMem(pool, "getText().toString()", lang == Lang.KOTLIN ? "text.toString()" : "getText().toString()", "String");
+					}
+				}
+				if ("RecyclerView".equals(t)) {
+					addMem(pool, "layoutManager", "layoutManager = LinearLayoutManager($0)", "LayoutManager");
+					addMem(pool, "adapter", "adapter = $0", "Adapter");
+				}
+				addMem(pool, "setOnClickListener()", lang == Lang.KOTLIN ? "setOnClickListener { $0 }" : "setOnClickListener(v -> $0)", "void");
+				addMem(pool, "setVisibility()", lang == Lang.KOTLIN ? "visibility = View.$0" : "setVisibility(View.$0)", "void");
+				addMem(pool, "post()", lang == Lang.KOTLIN ? "post { $0 }" : "post(() -> $0)", "boolean");
+			} else if ("Context".equals(t)) {
+				addMem(pool, "getString()", "getString(R.string.$0)", "String");
+				addMem(pool, "getSharedPreferences()", "getSharedPreferences(\"$0\", Context.MODE_PRIVATE)", "SharedPreferences");
+				addMem(pool, "startActivity()", "startActivity($0)", "void");
+				addMem(pool, "findViewById()", "findViewById(R.id.$0)", "View");
+				addMem(pool, lang == Lang.KOTLIN ? "filesDir" : "getFilesDir()", lang == Lang.KOTLIN ? "filesDir" : "getFilesDir()", "File");
 			} else {
 				addMem(pool, "length", lang == Lang.KOTLIN ? "length" : "length()", "int");
 				addMem(pool, "size()", lang == Lang.KOTLIN ? "size" : "size()", "int");
@@ -513,6 +808,14 @@ final class Complete {
 			if (lp.length() == 0 || it.label.toLowerCase(Locale.ROOT).startsWith(lp) || it.insert.toLowerCase(Locale.ROOT).startsWith(lp)) {
 				out.add(it);
 				if (out.size() >= max) break;
+			}
+		}
+		if (out.size() < max && lp.length() >= 2) {
+			for (Item it : pool) {
+				if (out.size() >= max) break;
+				if (!out.contains(it) && (it.label.toLowerCase(Locale.ROOT).contains(lp) || isSubsequence(lp, it.label.toLowerCase(Locale.ROOT)))) {
+					out.add(it);
+				}
 			}
 		}
 		return out;

@@ -16,6 +16,13 @@ final class PcAapt2 implements PcStep {
         PcProject p = c.project;
         if (p.manifest == null || !p.manifest.isFile()) throw new PcException("AndroidManifest.xml not found");
 
+        String fp = BuildCache.resourcesFingerprint(c);
+        if (BuildCache.isFresh(c, "aapt2", fp, c.resApk, c.genDir)) {
+            c.log.progress("AAPT2 > Resources unchanged (cached)");
+            c.cachedStepHit = true;
+            return;
+        }
+
         PcFs.reset(c.compiledResDir);
         PcFs.reset(c.genDir);
 
@@ -62,9 +69,11 @@ final class PcAapt2 implements PcStep {
 
         PcProc.Result r = PcProc.run(cmd, null);
         if (!r.ok() || !c.resApk.isFile()) {
+            BuildCache.invalidate(c, "aapt2");
             throw new PcException("AAPT2 link failed (exit " + r.exitCode + ")\n" + r.output);
         }
         if (!r.output.trim().isEmpty()) c.log.w("AAPT2", r.output.trim());
+        BuildCache.markFresh(c, "aapt2", fp);
     }
 
     private File compile(PcCtx c, File resDir, int index) throws PcException {

@@ -291,15 +291,51 @@ final class Fs {
 		zipInternal(dir, os, true);
 	}
 
-	private static boolean shouldSkipForZip(String relPath) {
+	static boolean shouldSkipForZip(String relPath) {
 		String norm = relPath.replace('\\', '/');
 		String[] parts = norm.split("/");
 		for (String p : parts) {
-			if (p.equals("build") || p.equals(".gradle") || p.equals("localbuild") || p.equals(".android-preview") || p.equals(".cxx")) {
+			if (p.equals("build") || p.equals(".gradle") || p.equals("localbuild")
+					|| p.equals(".android-preview") || p.equals(".cxx")
+					|| p.equals(".git") || p.equals(".ps") || p.equals("APK")) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	static final class ZipSummary {
+		int includedFiles;
+		long includedBytes;
+		int skippedFiles;
+		long skippedBytes;
+	}
+
+	static ZipSummary zipSummary(File dir) {
+		ZipSummary s = new ZipSummary();
+		if (dir == null || !dir.isDirectory()) return s;
+		walkSummary(dir, dir, false, s);
+		return s;
+	}
+
+	private static void walkSummary(File root, File dir, boolean underHidden, ZipSummary s) {
+		File[] fs = dir.listFiles();
+		if (fs == null) return;
+		for (File f : fs) {
+			boolean h = underHidden || hidden(f);
+			if (f.isDirectory()) {
+				walkSummary(root, f, h, s);
+			} else {
+				String relPath = rel(root, f).replace(File.separatorChar, '/');
+				if (h || shouldSkipForZip(relPath)) {
+					s.skippedFiles++;
+					s.skippedBytes += f.length();
+				} else {
+					s.includedFiles++;
+					s.includedBytes += f.length();
+				}
+			}
+		}
 	}
 
 	private static void zipInternal(File dir, OutputStream os, boolean skipCaches) throws IOException {
@@ -498,6 +534,17 @@ final class Fs {
 			out = repl;
 		}
 		return write(h.file, text.substring(0, start) + out + text.substring(end));
+	}
+
+	/** Previews replacing matches in a single line (supporting regex groups like $1 safely). */
+	static String previewReplacement(String line, Pattern p, String repl, boolean regex) {
+		if (line == null || p == null || repl == null) return line;
+		try {
+			Matcher m = p.matcher(line);
+			return m.replaceAll(regex ? repl : Matcher.quoteReplacement(repl));
+		} catch (Exception e) {
+			return line;
+		}
 	}
 
 	static ArrayList<File> filesWithHits(ArrayList<Hit> hits) {

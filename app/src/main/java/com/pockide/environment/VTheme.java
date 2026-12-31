@@ -4,8 +4,8 @@ package com.pockide.environment;
 final class VTheme {
 	final String name;
 	final int bg, bar, fg, accent, gutterBg, gutterFg, gutterActive, lineHl, selection, border, error, muted;
-	/** Raised surface (cards, dialogs, inputs), subtle ripple color, and whether the palette is light. */
-	final int surface, ripple, onAccent, warn;
+	/** Raised surface (cards, dialogs, inputs), subtle ripple color, secondary gradient accent, and whether the palette is light. */
+	final int surface, ripple, onAccent, warn, accent2;
 	final boolean light;
 	/** Look: 0 = flat (classic), 1 = One UI (big radii, soft cards), 2 = glass (translucent, gradient, hairline strokes). */
 	final int style;
@@ -17,11 +17,16 @@ final class VTheme {
 
 	private VTheme(String name, int bg, int bar, int fg, int accent, int gutterFg, int gutterActive, int lineHl, int selection,
 			int[] colors) {
-		this(name, bg, bar, fg, accent, gutterFg, gutterActive, lineHl, selection, colors, 0, 1f, 0, 0, 0, 0);
+		this(name, bg, bar, fg, accent, gutterFg, gutterActive, lineHl, selection, colors, 0, 1f, 0, 0, 0, 0, 0);
 	}
 
 	private VTheme(String name, int bg, int bar, int fg, int accent, int gutterFg, int gutterActive, int lineHl, int selection,
 			int[] colors, int style, float radius, int bgTop, int bgBottom, int surfaceOverride, int borderOverride) {
+		this(name, bg, bar, fg, accent, gutterFg, gutterActive, lineHl, selection, colors, style, radius, bgTop, bgBottom, surfaceOverride, borderOverride, 0);
+	}
+
+	private VTheme(String name, int bg, int bar, int fg, int accent, int gutterFg, int gutterActive, int lineHl, int selection,
+			int[] colors, int style, float radius, int bgTop, int bgBottom, int surfaceOverride, int borderOverride, int accent2Override) {
 		this.name = name;
 		this.style = style;
 		this.radius = radius;
@@ -46,6 +51,7 @@ final class VTheme {
 		int al = (((accent >> 16) & 255) * 299 + ((accent >> 8) & 255) * 587 + (accent & 255) * 114) / 1000;
 		this.onAccent = al > 150 ? 0xFF101010 : 0xFFFFFFFF;
 		this.warn = light ? 0xFFB26A00 : 0xFFE5C07B;
+		this.accent2 = accent2Override != 0 ? accent2Override : blend(accent, 0xFFFFFFFF, 0.22f);
 		syn[Tok.DEF] = fg;
 		// kw, type, str, num, com, func, ann, tag, attr, prop, br0, br1, br2
 		for (int i = 0; i < colors.length; i++) syn[i + 1] = colors[i];
@@ -100,14 +106,20 @@ final class VTheme {
 		new VTheme("Liquid Glass Dark", 0xFF0B1020, 0xB3161C2E, 0xFFEAF0FF, 0xFF0A84FF, 0xFF5E6A85, 0xFFB8C4E0, 0x220A84FF, 0x550A84FF,
 			new int[]{0xFFFF7EB6, 0xFF7CC4FF, 0xFF9BE3A8, 0xFFFFB27A, 0xFF6C7A96, 0xFFC4A4FF, 0xFFFFD27A, 0xFFFF8F8F, 0xFF7CC4FF, 0xFF6FE0D0, 0xFFFFD700, 0xFFDA70D6, 0xFF0A84FF},
 			2, 1.9f, 0xFF0B1226, 0xFF2A1646, 0x26FFFFFF, 0x40FFFFFF),
-		// Ember: near-black with warm surfaces and an orange accent (the PocketSyntax home design). Keep last: saved themes are indexes.
+		// Ember: near-black with warm surfaces and an orange accent. Keep before Pocket IDE so saved theme indexes stay stable.
 		new VTheme("Ember", 0xFF0A0908, 0xFF0E0C0A, 0xFFF3EEE9, 0xFFF6A04D, 0xFF6B625A, 0xFFCFC6BC, 0x1AFFFFFF, 0x55A8651F,
 			new int[]{0xFFFF9E64, 0xFFFFCB6B, 0xFFC3E88D, 0xFFF78C6C, 0xFF6B625A, 0xFF82AAFF, 0xFFFFCB6B, 0xFFFF7B72, 0xFFFFCB6B, 0xFF9CDCFE, 0xFFFFD700, 0xFFDA70D6, 0xFFF6A04D},
 			0, 1.25f, 0, 0, 0xFF16130F, 0xFF2A231D),
+		// Pocket IDE (Obsidian Precision): inspired by Linear, Zed & Raycast — deep #08090A canvas, #121316 surface ladder, #23252A hairlines, restrained #5E6AD2 indigo accent & #2EBD59 emerald status.
+		new VTheme("Pocket IDE", 0xFF08090A, 0xEE101114, 0xFFF4F5F7, 0xFF5E6AD2, 0xFF565860, 0xFF9BA1A6, 0x14FFFFFF, 0x445E6AD2,
+			new int[]{0xFFFF7B89, 0xFF6FCF97, 0xFF98E4B5, 0xFFF2C94C, 0xFF626772, 0xFF79B8FF, 0xFFF2A65A, 0xFFFF7B89, 0xFF79B8FF, 0xFF82D6CE, 0xFFF2C94C, 0xFFC084FC, 0xFF79B8FF},
+			2, 1.25f, 0xFF08090A, 0xFF0D0F13, 0xFF121316, 0xFF23252A, 0xFF2EBD59),
 	};
 
-	/** Index of the Ember theme (always the last one). */
-	static final int EMBER = ALL.length - 1;
+	/** Index of the Ember theme. */
+	static final int EMBER = ALL.length - 2;
+	/** Index of the default Pocket IDE theme (always the last one). */
+	static final int POCKET_STUDIO = ALL.length - 1;
 
 	static VTheme get(int i) {
 		return ALL[Math.max(0, Math.min(ALL.length - 1, i))];

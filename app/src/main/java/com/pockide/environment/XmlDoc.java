@@ -219,8 +219,11 @@ final class XmlDoc {
 	/** Can this element hold other views? */
 	static boolean isContainer(String tag) {
 		String t = tag.substring(tag.lastIndexOf('.') + 1);
-		return t.endsWith("Layout") || t.endsWith("ScrollView") || t.equals("CardView") || t.equals("RadioGroup") || t.equals("TableRow")
-				|| t.equals("ViewGroup") || t.equals("MaterialCardView");
+		if (t.equals("TextInputLayout")) return false;
+		return t.endsWith("Layout") || t.endsWith("ScrollView") || t.equals("CardView") || t.equals("MaterialCardView")
+				|| t.equals("RadioGroup") || t.equals("ChipGroup") || t.equals("TableRow")
+				|| t.equals("ViewGroup") || t.equals("Toolbar") || t.equals("MaterialToolbar")
+				|| t.equals("TabLayout");
 	}
 
 	/** ScrollView and friends take exactly one child. */

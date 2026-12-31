@@ -374,6 +374,59 @@ final class XmlPreview {
 			f.setPadding(pd, pd, pd, pd);
 			return f;
 		}
+		if (t.equals("ChipGroup")) {
+			LinearLayout cg = new LinearLayout(ctx);
+			cg.setOrientation(LinearLayout.HORIZONTAL);
+			cg.setGravity(Gravity.CENTER_VERTICAL);
+			cg.setPadding(dp(4), dp(4), dp(4), dp(4));
+			if (n.kids.isEmpty()) {
+				String[] chips = {"All", "Popular", "New"};
+				for (int i = 0; i < chips.length; i++) {
+					TextView ch = new TextView(ctx);
+					ch.setText(chips[i]);
+					ch.setTextSize(12);
+					ch.setTextColor(i == 0 ? Color.WHITE : 0xFF334155);
+					ch.setPadding(dp(12), dp(6), dp(12), dp(6));
+					GradientDrawable g = new GradientDrawable();
+					g.setColor(i == 0 ? 0xFF0A84FF : 0xFFE2E8F0);
+					g.setCornerRadius(dp(16));
+					ch.setBackground(g);
+					LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+					cp.rightMargin = dp(6);
+					cg.addView(ch, cp);
+				}
+			}
+			return cg;
+		}
+		if (t.equals("TabLayout")) {
+			LinearLayout tabs = new LinearLayout(ctx);
+			tabs.setOrientation(LinearLayout.HORIZONTAL);
+			tabs.setGravity(Gravity.CENTER_VERTICAL);
+			tabs.setMinimumHeight(dp(48));
+			GradientDrawable bg = new GradientDrawable();
+			bg.setColor(color(n.get("background"), 0xFFF8FAFC));
+			bg.setStroke(1, 0x22000000);
+			tabs.setBackground(bg);
+			String[] names = {"Tab 1", "Tab 2", "Tab 3"};
+			for (int i = 0; i < names.length; i++) {
+				LinearLayout cell = new LinearLayout(ctx);
+				cell.setOrientation(LinearLayout.VERTICAL);
+				cell.setGravity(Gravity.CENTER);
+				TextView tv = new TextView(ctx);
+				tv.setText(names[i]);
+				tv.setGravity(Gravity.CENTER);
+				tv.setTextSize(13);
+				tv.setTextColor(i == 0 ? 0xFF0A84FF : 0xFF64748B);
+				if (i == 0) tv.setTypeface(Typeface.DEFAULT_BOLD);
+				tv.setPadding(dp(6), dp(10), dp(6), dp(8));
+				cell.addView(tv, new LinearLayout.LayoutParams(-1, -2));
+				View ind = new View(ctx);
+				ind.setBackgroundColor(i == 0 ? 0xFF0A84FF : Color.TRANSPARENT);
+				cell.addView(ind, new LinearLayout.LayoutParams(-1, dp(3)));
+				tabs.addView(cell, new LinearLayout.LayoutParams(0, -2, 1f));
+			}
+			return tabs;
+		}
 		if (t.equals("MaterialToolbar") || t.equals("Toolbar")) {
 			if (n.kids.isEmpty()) {
 				LinearLayout bar = new LinearLayout(ctx);
@@ -444,9 +497,55 @@ final class XmlPreview {
 			return new FrameLayout(ctx);
 		}
 		if (t.equals("EditText") || t.equals("TextInputEditText") || t.equals("AutoCompleteTextView")) return new EditText(ctx);
+		if (t.equals("SearchView")) {
+			TextView sv = new TextView(ctx);
+			String q = n.get("queryHint");
+			sv.setText("\uD83D\uDD0D  " + (q != null ? text(q) : "Search..."));
+			sv.setTextSize(13);
+			sv.setTextColor(0xFF64748B);
+			sv.setGravity(Gravity.CENTER_VERTICAL);
+			sv.setPadding(dp(14), dp(10), dp(14), dp(10));
+			sv.setMinHeight(dp(44));
+			GradientDrawable g = new GradientDrawable();
+			g.setColor(0xFFF1F5F9);
+			g.setCornerRadius(dp(22));
+			g.setStroke(1, 0x22000000);
+			sv.setBackground(g);
+			return sv;
+		}
 		if (t.equals("CheckBox") || t.equals("MaterialCheckBox")) return new CheckBox(ctx);
 		if (t.equals("RadioButton")) return new RadioButton(ctx);
-		if (t.equals("Switch") || t.equals("MaterialSwitch") || t.equals("SwitchMaterial") || t.equals("SwitchCompat") || t.equals("ToggleButton")) return new Switch(ctx);
+		if (t.equals("Switch") || t.equals("MaterialSwitch") || t.equals("SwitchMaterial") || t.equals("SwitchCompat")) return new Switch(ctx);
+		if (t.equals("ToggleButton")) {
+			TextView tb = new TextView(ctx);
+			String txt = n.get("text");
+			tb.setText(txt != null && txt.length() > 0 ? text(txt) : "ON / OFF");
+			tb.setTextSize(13);
+			tb.setTypeface(Typeface.DEFAULT_BOLD);
+			tb.setGravity(Gravity.CENTER);
+			tb.setPadding(dp(14), dp(8), dp(14), dp(8));
+			GradientDrawable g = new GradientDrawable();
+			g.setColor(0xFFE0ECFF);
+			g.setCornerRadius(dp(10));
+			g.setStroke(dp(1), 0xFF0A84FF);
+			tb.setBackground(g);
+			return tb;
+		}
+		if (t.equals("ExtendedFloatingActionButton")) {
+			TextView efab = new TextView(ctx);
+			String txt = n.get("text");
+			efab.setText("+ " + (txt != null && txt.length() > 0 ? text(txt) : "Create"));
+			efab.setTextSize(14);
+			efab.setTypeface(Typeface.DEFAULT_BOLD);
+			efab.setTextColor(Color.WHITE);
+			efab.setGravity(Gravity.CENTER);
+			efab.setPadding(dp(18), dp(12), dp(18), dp(12));
+			GradientDrawable g = new GradientDrawable();
+			g.setColor(color(n.get("backgroundTint"), 0xFF0A84FF));
+			g.setCornerRadius(dp(16));
+			efab.setBackground(g);
+			return efab;
+		}
 		if (t.equals("FloatingActionButton")) {
 			TextView fab = new TextView(ctx);
 			fab.setText("+");
@@ -462,14 +561,49 @@ final class XmlPreview {
 			fab.setBackground(g);
 			return fab;
 		}
-		if (t.equals("ImageView") || t.equals("ImageButton") || t.equals("ShapeableImageView") || t.equals("CircleImageView"))
+		if (t.equals("ImageButton")) {
+			ImageView ib = new ImageView(ctx);
+			GradientDrawable g = new GradientDrawable();
+			g.setColor(0x180A84FF);
+			g.setCornerRadius(dp(12));
+			g.setStroke(1, 0x330A84FF);
+			ib.setBackground(g);
+			ib.setPadding(dp(10), dp(10), dp(10), dp(10));
+			return ib;
+		}
+		if (t.equals("ImageView") || t.equals("ShapeableImageView") || t.equals("CircleImageView"))
 			return new ImageView(ctx);
+		if (t.equals("LinearProgressIndicator")) {
+			ProgressBar pb = new ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal);
+			pb.setProgress(60);
+			return pb;
+		}
+		if (t.equals("CircularProgressIndicator")) return new ProgressBar(ctx);
 		if (t.equals("ProgressBar")) {
 			String st = n.a.get("style");
 			if (st != null && st.contains("Horizontal")) return new ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal);
 			return new ProgressBar(ctx);
 		}
-		if (t.equals("SeekBar")) return new SeekBar(ctx);
+		if (t.equals("RatingBar")) {
+			TextView rb = new TextView(ctx);
+			rb.setText("\u2605 \u2605 \u2605 \u2605 \u2606");
+			rb.setTextSize(20);
+			rb.setTextColor(0xFFF59E0B);
+			rb.setPadding(dp(6), dp(4), dp(6), dp(4));
+			return rb;
+		}
+		if (t.equals("SeekBar") || t.equals("Slider")) return new SeekBar(ctx);
+		if (t.equals("CalendarView") || t.equals("DatePicker") || t.equals("TimePicker")) {
+			TextView picker = new TextView(ctx);
+			picker.setText(t.equals("TimePicker") ? "\u23F0  12 : 30 PM" : "\uD83D\uDCC5  " + t);
+			picker.setTextSize(14);
+			picker.setTypeface(Typeface.DEFAULT_BOLD);
+			picker.setTextColor(0xFF334155);
+			picker.setGravity(Gravity.CENTER);
+			picker.setBackground(dashed());
+			picker.setMinHeight(dp(t.equals("TimePicker") ? 88 : 140));
+			return picker;
+		}
 		if (t.equals("View") || t.equals("Space")) return new View(ctx);
 		if (t.equals("RecyclerView")) {
 			LinearLayout rv = new LinearLayout(ctx);
@@ -503,7 +637,20 @@ final class XmlPreview {
 				|| t.equals("AppCompatTextView") || t.equals("Chip") || t.equals("Spinner") || t.equals("ListView") || t.equals("WebView")
 				|| t.equals("GridView")) {
 			TextView tv = new TextView(ctx);
-			if (t.equals("ListView") || t.equals("GridView") || t.equals("WebView") || t.equals("Spinner")) {
+			if (t.equals("Spinner")) {
+				tv.setText("Select item  \u25BE");
+				tv.setGravity(Gravity.CENTER_VERTICAL);
+				tv.setTextColor(0xFF334155);
+				tv.setPadding(dp(12), dp(10), dp(12), dp(10));
+				GradientDrawable sg = new GradientDrawable();
+				sg.setColor(0xFFF8FAFC);
+				sg.setCornerRadius(dp(8));
+				sg.setStroke(dp(1), 0x33000000);
+				tv.setBackground(sg);
+				tv.setMinHeight(dp(44));
+				return tv;
+			}
+			if (t.equals("ListView") || t.equals("GridView") || t.equals("WebView")) {
 				tv.setText("[" + t + "]");
 				tv.setGravity(Gravity.CENTER);
 				tv.setTextColor(0xFF888888);

@@ -42,12 +42,13 @@ final class PcPipeline {
                 }
             }
 
-            // Detect Kotlin sources and attach Kotlin runtime libraries when packaging APKs.
+            // Detect Kotlin sources and attach Kotlin runtime libraries without duplicate stdlib copies.
             boolean hasKotlin = hasSources(project, ".kt");
             if (hasKotlin) {
                 File stdlib = manager != null ? manager.installedFile("kotlin-stdlib") : null;
                 if (stdlib == null) stdlib = PcKotlinc.findBundledJar(tools.androidxDir(), "kotlin-stdlib-");
-                if (stdlib != null && !hasPrefix(project, "kotlin-stdlib")) {
+                if (stdlib != null) {
+                    project.libraries.removeIf(x -> x.name.startsWith("kotlin-stdlib"));
                     project.libraries.add(PcLib.fromJar("kotlin-stdlib", stdlib));
                 }
                 File reflect = manager != null ? manager.installedFile("kotlin-reflect") : null;
@@ -59,7 +60,7 @@ final class PcPipeline {
             inStep = false;
 
             PcCtx c = new PcCtx(project, tools, log);
-            PcFs.reset(c.binDir);
+            if (!c.binDir.exists()) c.binDir.mkdirs();
 
             File aidlBin = manager == null ? null : manager.installedFile("aidl");
             File fwAidl = manager == null ? null : manager.installedFile("framework-aidl");
@@ -78,8 +79,11 @@ final class PcPipeline {
                 if (ev.isCancelled()) throw new PcException("Stopped.");
                 ev.onStepStart(s.name());
                 inStep = true;
+                long stepStart = System.currentTimeMillis();
                 s.run(c);
-                ev.onStepEnd(true, null);
+                long stepMs = System.currentTimeMillis() - stepStart;
+                ev.onStepEnd(true, stepMs < 120 && c.cachedStepHit ? "Cached (unchanged)" : null);
+                c.cachedStepHit = false;
                 inStep = false;
             }
             return PcResult.ok(c.signedApk, System.currentTimeMillis() - start).withNotes(project.notes());

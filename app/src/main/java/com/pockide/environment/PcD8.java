@@ -15,10 +15,18 @@ class PcD8 implements PcStep {
     @Override
     @SuppressWarnings({"unchecked", "rawtypes"})
     public void run(PcCtx c) throws PcException {
+        String fp = BuildCache.dexFingerprint(c);
+        if (BuildCache.isFresh(c, "d8", fp, new File(c.dexDir, "classes.dex"))) {
+            c.log.progress("D8 > DEX unchanged (cached)");
+            c.cachedStepHit = true;
+            return;
+        }
+
         PcFs.reset(c.dexDir);
 
         if (c.project.minifyEnabled) {
             runR8(c);
+            BuildCache.markFresh(c, "d8", fp);
             return;
         }
 
@@ -50,25 +58,33 @@ class PcD8 implements PcStep {
         Class<?> modeC = PcRef.cls("com.android.tools.r8.CompilationMode", "R8/D8 jar");
         Class<?> outC = PcRef.cls("com.android.tools.r8.OutputMode", "R8/D8 jar");
 
+        boolean release = c.project.releaseConfig != null && c.project.releaseConfig.releaseMode;
         final StringBuilder diag = new StringBuilder();
         try {
             Object b = PcRef.callStatic(cmdC, "builder", new Class<?>[0]);
-            PcRef.call(b, "setMode", new Class<?>[]{modeC}, Enum.valueOf((Class) modeC, "RELEASE"));
+            PcRef.call(b, "setMode", new Class<?>[]{modeC}, Enum.valueOf((Class) modeC, release ? "RELEASE" : "DEBUG"));
             PcRef.call(b, "setMinApiLevel", new Class<?>[]{int.class}, c.project.minSdk);
             PcRef.call(b, "setOutput", new Class<?>[]{Path.class, outC}, c.dexDir.toPath(), Enum.valueOf((Class) outC, "DexIndexed"));
             addPaths(b, "addLibraryFiles", libs);
             addPaths(b, "addProgramFiles", programs);
             attachDiagnostics(b, diag);
             Object cmd = PcRef.call(b, "build", new Class<?>[0]);
-            PcRef.callStatic(d8C, "run", new Class<?>[]{cmdC}, cmd);
+            PcKotlinc.runBoundedD8(cmdC, d8C, cmd, true);
         } catch (PcException e) {
+            BuildCache.invalidate(c, "d8");
             String extra = diag.length() > 0 ? "\n" + diag : "";
             throw new PcException("D8 failed: " + e.getMessage() + extra, e);
         } catch (OutOfMemoryError e) {
+            BuildCache.invalidate(c, "d8");
             throw new PcException("D8 ran out of memory. Remove unused libraries or enable android:largeHeap in the manifest.");
+        } catch (Throwable t) {
+            BuildCache.invalidate(c, "d8");
+            String extra = diag.length() > 0 ? "\n" + diag : "";
+            throw new PcException("D8 failed: " + PcRef.describe(PcRef.root(t)) + extra, t);
         }
 
         if (!new File(c.dexDir, "classes.dex").isFile()) throw new PcException("D8 produced no classes.dex");
+        BuildCache.markFresh(c, "d8", fp);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -122,12 +138,19 @@ class PcD8 implements PcStep {
             addPaths(b, "addProguardConfigurationFiles", rules);
             attachDiagnostics(b, diag);
             Object cmd = PcRef.call(b, "build", new Class<?>[0]);
-            PcRef.callStatic(r8C, "run", new Class<?>[]{cmdC}, cmd);
+            PcKotlinc.runBoundedD8(cmdC, r8C, cmd, true);
         } catch (PcException e) {
             String extra = diag.length() > 0 ? "\n" + diag : "";
             throw new PcException("R8 failed: " + e.getMessage() + extra, e);
         } catch (OutOfMemoryError e) {
             throw new PcException("R8 ran out of memory on this device. Turn off R8 shrinking in Release & R8, or use GitHub Actions cloud build.");
+        } catch (Throwable t) {
+            String extra = diag.length() > 0 ? "\n" + diag : "";
+            Throwable root = PcRef.root(t);
+            if (root instanceof OutOfMemoryError) {
+                throw new PcException("R8 ran out of memory on this device. Turn off R8 shrinking in Release & R8, or use GitHub Actions cloud build.");
+            }
+            throw new PcException("R8 failed: " + PcRef.describe(root) + extra, t);
         }
         if (!new File(c.dexDir, "classes.dex").isFile()) throw new PcException("R8 produced no classes.dex");
     }

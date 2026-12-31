@@ -13,7 +13,7 @@ final class Ic extends Drawable {
 	static final int MENU = 0, SEARCH = 1, PLAY = 2, MORE = 3, CLOSE = 4, PLUS = 5, FILE_PLUS = 6, FOLDER_PLUS = 7, REFRESH = 8, GEAR = 9,
 			COMMAND = 10, UNDO = 11, REDO = 12, CHEVRON_DOWN = 13, CHEVRON_RIGHT = 14, FOLDER = 15, FILE = 16, SAVE = 17, ZIP = 18,
 			BACK = 19, SPLIT = 20, WARN = 21, CHECK = 22, DESKTOP = 23, TERMINAL = 24, FOLDER_OPEN = 25, SPARK = 26,
-			CODE = 27, HOME = 28, GRID = 29, BOX = 30, HISTORY = 31, INFO = 32, HEART = 33, ARROW = 34, EXTERNAL = 35, PLANE = 36, EDIT = 37, TRASH = 38, COPY = 39, BRANCH = 40;
+			CODE = 27, HOME = 28, GRID = 29, BOX = 30, HISTORY = 31, INFO = 32, HEART = 33, ARROW = 34, EXTERNAL = 35, PLANE = 36, EDIT = 37, TRASH = 38, COPY = 39, BRANCH = 40, POCKET_PHONE = 41, PLUG = 42;
 
 	private final int kind;
 	private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -406,6 +406,44 @@ final class Ic extends Drawable {
 				path.moveTo(7f, 15.8f);
 				path.quadTo(7f, 11.5f, 14.8f, 9.6f);
 				c.drawPath(path, p);
+				break;
+			case POCKET_PHONE:
+				// Phone body peeking cleanly from top of pocket
+				r.set(7.5f, 2.8f, 16.5f, 15.5f);
+				c.drawRoundRect(r, 2.2f, 2.2f, p);
+				// Code lines inside phone screen
+				p.setStrokeWidth(1.5f);
+				c.drawLine(9.8f, 6.2f, 13.8f, 6.2f, p);
+				c.drawLine(9.8f, 8.8f, 14.4f, 8.8f, p);
+				c.drawLine(9.8f, 11.4f, 12.6f, 11.4f, p);
+				// Pocket front silhouette with curved bottom
+				p.setStrokeWidth(2f);
+				path.moveTo(4.2f, 11.8f);
+				path.lineTo(19.8f, 11.8f);
+				path.lineTo(19.8f, 16.6f);
+				path.quadTo(19.8f, 20.8f, 12f, 21.5f);
+				path.quadTo(4.2f, 20.8f, 4.2f, 16.6f);
+				path.close();
+				c.drawPath(path, p);
+				// Pocket top stitch accent
+				p.setStrokeWidth(1.2f);
+				c.drawLine(6.2f, 14.1f, 8.8f, 14.1f, p);
+				c.drawLine(10.7f, 14.1f, 13.3f, 14.1f, p);
+				c.drawLine(15.2f, 14.1f, 17.8f, 14.1f, p);
+				break;
+			case PLUG:
+				// Electric plug / MCP connector icon
+				p.setStrokeWidth(2f);
+				c.drawLine(9f, 3.5f, 9f, 8f, p);
+				c.drawLine(15f, 3.5f, 15f, 8f, p);
+				path.moveTo(6.5f, 8f);
+				path.lineTo(17.5f, 8f);
+				path.lineTo(17.5f, 12f);
+				path.quadTo(17.5f, 16.5f, 12f, 16.5f);
+				path.quadTo(6.5f, 16.5f, 6.5f, 12f);
+				path.close();
+				c.drawPath(path, p);
+				c.drawLine(12f, 16.5f, 12f, 20.5f, p);
 				break;
 			default:
 				break;

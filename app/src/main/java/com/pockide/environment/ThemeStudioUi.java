@@ -117,7 +117,7 @@ final class ThemeStudioUi {
 		final Runnable refresh = () -> {
 			int p = parseHex(pIn.getText().toString(), 0xFF6366F1);
 			int s = parseHex(sIn.getText().toString(), 0xFF8B5CF6);
-			int t = parseHex(tIn.getText().toString(), 0xFF06B6D4);
+			int t = parseHex(tIn.getText().toString(), 0xFF60A5FA);
 			paintCardButtons(act, darkCard, p, s, t);
 			paintCardButtons(act, lightCard, p, s, t);
 			double rWhite = contrastRatio(Color.WHITE, p);

@@ -209,14 +209,17 @@ final class XmlCodeGen {
 		return "Button".equals(simpleType)
 				|| "MaterialButton".equals(simpleType)
 				|| "FloatingActionButton".equals(simpleType)
+				|| "ExtendedFloatingActionButton".equals(simpleType)
 				|| "ImageButton".equals(simpleType)
+				|| "ToggleButton".equals(simpleType)
 				|| "Chip".equals(simpleType);
 	}
 
 	private static boolean isTextType(String simpleType) {
 		String l = simpleType.toLowerCase(Locale.US);
 		return l.contains("text") || l.contains("button") || l.contains("chip")
-				|| l.contains("checkbox") || l.contains("radiobutton") || l.contains("switch");
+				|| l.contains("checkbox") || l.contains("radiobutton") || l.contains("switch")
+				|| l.contains("toggle");
 	}
 
 	private static String formatLogicLine(String[] b, HashMap<String, Binding> byId, boolean kotlin) {

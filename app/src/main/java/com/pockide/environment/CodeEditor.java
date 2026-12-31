@@ -136,6 +136,7 @@ public class CodeEditor extends EditText {
 	private int searchIdx = -1;
 	private float downX, downY;
 	private boolean gutterTouch, moved;
+	private Runnable onScrollListener;
 	private final Handler h = new Handler(Looper.getMainLooper());
 
 	private final Runnable hlRun = new Runnable() {
@@ -284,6 +285,7 @@ public class CodeEditor extends EditText {
 		th = p.vtheme();
 		setTypeface(p.typeface());
 		setTextSize(TypedValue.COMPLEX_UNIT_SP, p.fontSize);
+		setLineSpacing(0f, p.lineSpacingMult());
 		setTextColor(th.fg);
 		setHighlightColor(th.selection);
 		setBackgroundColor(th.bg);
@@ -517,12 +519,13 @@ public class CodeEditor extends EditText {
 		removeHl(e);
 		final VTheme t = th;
 		final int[] rainbow = {0xFFFFD166, 0xFF7DD3FC, 0xFFC084FC, 0xFF6EE7B7};
+		final boolean useRainbow = prefs == null || prefs.rainbowBrackets;
 		final int[] bDepth = {0};
 		hl.highlight(e, a, b, new Highlighter.Sink() {
 			@Override
 			public void token(int s, int en, int type) {
 				int color = t.syn[type];
-				if ((type == Tok.BR0 || type == Tok.BR1 || type == Tok.BR2) && en - s == 1) {
+				if (useRainbow && (type == Tok.BR0 || type == Tok.BR1 || type == Tok.BR2) && en - s == 1) {
 					char ch = e.charAt(s);
 					if (ch == '(' || ch == '[' || ch == '{') {
 						color = rainbow[Math.abs(bDepth[0]++) % rainbow.length];
@@ -541,6 +544,7 @@ public class CodeEditor extends EditText {
 	@Override
 	protected void onScrollChanged(int l, int t, int ol, int ot) {
 		super.onScrollChanged(l, t, ol, ot);
+		if (onScrollListener != null) onScrollListener.run();
 		if (!ready || loading) return;
 		Layout lay = getLayout();
 		if (lay == null) return;
@@ -555,11 +559,13 @@ public class CodeEditor extends EditText {
 		final int v = ++version;
 		final String text = getText().toString();
 		final Lang l = lang;
+		final boolean checkDiag = prefs == null || prefs.liveDiagnostics;
+		final boolean checkFolds = prefs == null || prefs.codeFolding;
 		BG.execute(new Runnable() {
 			@Override
 			public void run() {
-				final ArrayList<int[]> f = Folds.compute(text, l);
-				final ArrayList<Diag.Issue> d = Diag.check(text, l);
+				final ArrayList<int[]> f = checkFolds ? Folds.compute(text, l) : new ArrayList<int[]>();
+				final ArrayList<Diag.Issue> d = checkDiag ? Diag.check(text, l) : new ArrayList<Diag.Issue>();
 				final HashSet<String> w = Complete.words(text);
 				post(new Runnable() {
 					@Override
@@ -594,10 +600,23 @@ public class CodeEditor extends EditText {
 		this.projectSymbols = symbols == null ? Collections.<Complete.Item>emptyList() : symbols;
 	}
 
+	void triggerSuggestNow() {
+		lastEdit = SystemClock.uptimeMillis();
+		suggestNow(true);
+	}
+
 	private void suggestNow() {
+		suggestNow(false);
+	}
+
+	private void suggestNow(boolean manual) {
 		if (listener == null || loading) return;
+		if (!manual && prefs != null && !prefs.autoSuggest) {
+			listener.onSuggest(new ArrayList<Complete.Item>(), 0);
+			return;
+		}
 		int s = getSelectionStart();
-		boolean recent = SystemClock.uptimeMillis() - lastEdit < 3000;
+		boolean recent = manual || (SystemClock.uptimeMillis() - lastEdit < 3000);
 		if (!recent || s != getSelectionEnd() || !extras.isEmpty() || lang == Lang.PLAIN || lang == Lang.MD || lang == Lang.JSON) {
 			listener.onSuggest(new ArrayList<Complete.Item>(), 0);
 			return;
@@ -611,23 +630,25 @@ public class CodeEditor extends EditText {
 			return;
 		}
 		String prefix = t.subSequence(i, s).toString();
-		// Dot-access member completion (e.g. console., document., list.ad)
+		// Dot-access member completion (e.g. console., document., list.ad, intent.)
 		if (i > 0 && t.charAt(i - 1) == '.' && lang != Lang.XML && lang != Lang.HTML && lang != Lang.CSS) {
 			int rEnd = i - 1;
 			int rStart = rEnd;
 			while (rStart > 0 && (Character.isJavaIdentifierPart(t.charAt(rStart - 1)) || t.charAt(rStart - 1) == '_')) rStart--;
 			String receiver = rEnd > rStart ? t.subSequence(rStart, rEnd).toString() : "";
-			ArrayList<Complete.Item> mems = Complete.suggestMembers(lang, receiver, prefix, 14);
+			String fullStr = t.toString();
+			String inferredType = Complete.inferReceiverType(fullStr, lang, receiver);
+			ArrayList<Complete.Item> mems = Complete.suggestMembers(lang, receiver, prefix, inferredType, 16);
 			listener.onSuggest(mems, len);
 			return;
 		}
 		boolean afterLt = i > 0 && t.charAt(i - 1) == '<';
-		int min = (afterLt || lang == Lang.HTML || lang == Lang.XML || lang == Lang.JAVA || lang == Lang.KOTLIN || lang == Lang.JS || lang == Lang.TS || lang == Lang.PY || lang == Lang.CSS) ? 1 : 2;
+		int min = manual ? 0 : ((afterLt || lang == Lang.HTML || lang == Lang.XML || lang == Lang.JAVA || lang == Lang.KOTLIN || lang == Lang.JS || lang == Lang.TS || lang == Lang.PY || lang == Lang.CSS) ? 1 : 2);
 		if (len < min) {
 			listener.onSuggest(new ArrayList<Complete.Item>(), 0);
 			return;
 		}
-		listener.onSuggest(Complete.suggest(lang, prefix, words, projectSymbols, 14), len);
+		listener.onSuggest(Complete.suggest(lang, prefix, words, projectSymbols, 16), len);
 	}
 
 	void acceptSuggestion(Complete.Item it, int prefixLen) {
@@ -661,7 +682,7 @@ public class CodeEditor extends EditText {
 		} else caretAt = ins.length();
 		e.replace(s, caret, ins);
 		int finalCaret = s + caretAt;
-		if (it.importFqn.length() > 0 && (lang == Lang.JAVA || lang == Lang.KOTLIN)) {
+		if ((prefs == null || prefs.autoImport) && it.importFqn.length() > 0 && (lang == Lang.JAVA || lang == Lang.KOTLIN)) {
 			Complete.ImportResult ir = Complete.applyAutoImport(e.toString(), lang, it.importFqn);
 			if (ir.added && ir.insertAt <= e.length()) {
 				e.insert(ir.insertAt, ir.lineText);
@@ -909,14 +930,14 @@ public class CodeEditor extends EditText {
 				pNum.setColor(vl == activeVis ? th.gutterActive : th.gutterFg);
 				c.drawText(String.valueOf(ln + 1 + hiddenBefore(ln)), sx + numW - dp(4), base, pNum);
 			}
-			if (!issueLines.isEmpty() && issueLines.contains(ln + hiddenBefore(ln))) {
+			if ((prefs.errorMarks) && !issueLines.isEmpty() && issueLines.contains(ln + hiddenBefore(ln))) {
 				pFill.setColor(th.error);
 				float cy = (top + lay.getLineTop(vl) + top + lay.getLineBottom(vl)) / 2f;
 				c.drawCircle(sx + dp(3), cy, dp(2), pFill);
 			}
 			boolean folded = false;
 			for (int i = 0; i < foldLine.length; i++) if (foldLine[i] == ln) folded = true;
-			if (folded || foldMap.get(ln, -1) >= 0) {
+			if (prefs.codeFolding && (folded || foldMap.get(ln, -1) >= 0)) {
 				float cx = sx + numW + dp(8);
 				float cy = (top + lay.getLineTop(vl) + top + lay.getLineBottom(vl)) / 2f;
 				float r = dp(3);
@@ -937,7 +958,7 @@ public class CodeEditor extends EditText {
 			}
 		}
 		// Right-edge error & warning scrollbar marker ticks
-		if (!issues.isEmpty() && lay.getLineCount() > 0 && hh > 0) {
+		if (prefs.errorMarks && !issues.isEmpty() && lay.getLineCount() > 0 && hh > 0) {
 			float totalLines = Math.max(1f, totalLines());
 			float markW = dp(5);
 			float markX = sx + w - markW - dp(1);
@@ -949,7 +970,7 @@ public class CodeEditor extends EditText {
 			}
 		}
 		// Subtle floating sticky scope header when scrolled past a class/function declaration
-		if (sy > dp(28) && t.length() > 0) {
+		if (prefs.stickyHeader && sy > dp(28) && t.length() > 0) {
 			int topLn = Math.max(0, lineOf(lay.getLineStart(l1)));
 			String scope = findStickyHeader(t, topLn);
 			if (scope != null && !scope.isEmpty()) {
@@ -1119,7 +1140,7 @@ public class CodeEditor extends EditText {
 				}
 			}
 		}
-		toggleFoldAtLine(ln);
+		if (prefs == null || prefs.codeFolding) toggleFoldAtLine(ln);
 	}
 
 	// ------------------------------------------------------------------ input connection
@@ -1206,6 +1227,9 @@ public class CodeEditor extends EditText {
 					return true;
 				case KeyEvent.KEYCODE_F:
 					if (listener != null) listener.onAction(ev.isShiftPressed() ? "findproject" : "find");
+					return true;
+				case KeyEvent.KEYCODE_SPACE:
+					triggerSuggestNow();
 					return true;
 				case KeyEvent.KEYCODE_K:
 					if (ev.isShiftPressed()) {
@@ -2056,5 +2080,26 @@ public class CodeEditor extends EditText {
 		for (int i = old.length - 1; i >= 0; i--) e.removeSpan(old[i]);
 		searchHits.clear();
 		searchIdx = -1;
+	}
+
+	void setOnScrollListener(Runnable r) {
+		onScrollListener = r;
+	}
+
+	ArrayList<Diag.Issue> currentIssues() {
+		return new ArrayList<Diag.Issue>(issues);
+	}
+
+	int totalLineCount() {
+		ensureLines();
+		return lineCount;
+	}
+
+	void scrollToFraction(float fraction) {
+		Layout lay = getLayout();
+		if (lay == null) return;
+		float f = Math.max(0f, Math.min(1f, fraction));
+		int max = Math.max(0, lay.getHeight() + getTotalPaddingTop() + getTotalPaddingBottom() - getHeight());
+		scrollTo(getScrollX(), Math.round(max * f));
 	}
 }

@@ -14,6 +14,12 @@ class PcEcj implements PcStep {
     @Override
     public void run(PcCtx c) throws PcException {
         PcProject p = c.project;
+        String fp = BuildCache.javaFingerprint(c);
+        if (BuildCache.isFresh(c, "ecj", fp, c.classesDir) && !PcFs.collect(c.classesDir, ".class").isEmpty()) {
+            c.log.progress("ECJ > Java sources unchanged (cached)");
+            c.cachedStepHit = true;
+            return;
+        }
         PcFs.reset(c.classesDir);
 
         List<File> sources = new ArrayList<>();
@@ -88,6 +94,7 @@ class PcEcj implements PcStep {
         outW.flush(); errW.flush();
 
         if (!ok || errors > 0) {
+            BuildCache.invalidate(c, "ecj");
             String text = (err.toString() + "\n" + out.toString()).trim();
             if (text.contains("no longer supported")) {
                 text += "\n\nHint: this ECJ does not support -source " + p.javaVersion + ". Use 1.8 or higher.";
@@ -95,7 +102,9 @@ class PcEcj implements PcStep {
             throw new PcException("Java compilation failed (" + errors + " error(s))\n" + text);
         }
         if (PcFs.collect(c.classesDir, ".class").isEmpty()) {
+            BuildCache.invalidate(c, "ecj");
             throw new PcException("ECJ finished but produced no .class files");
         }
+        BuildCache.markFresh(c, "ecj", fp);
     }
 }

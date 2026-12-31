@@ -640,7 +640,7 @@ public class WorkflowUpgradeTest {
 
 	@Test
 	public void pocketIde_newTemplatesCreateExpectedFilesAndMetadata() throws Exception {
-		assertEquals("2.23", HomeUi.CHANGELOG[0][0]);
+		assertEquals("2.27", HomeUi.CHANGELOG[0][0]);
 		assertEquals("Music Player", Templates.NAMES[14]);
 		assertEquals("Calendar App", Templates.NAMES[15]);
 		assertEquals("Notes App", Templates.NAMES[16]);
@@ -1016,6 +1016,182 @@ public class WorkflowUpgradeTest {
 			File jsFile = new File(tmp, "script.js");
 			Fs.write(jsFile, "console.log('hi');");
 			assertTrue(ConsoleRunner.isRunnableConsoleFile(jsFile));
+		} finally {
+			deleteTree(tmp);
+		}
+	}
+
+	@Test
+	public void v224_webToApk_and_xmlDesignerUpgradeWorkCleanly() throws Exception {
+		assertEquals("com.web.mycoolsite.app", WebToApkUi.sanitizePackage("My Cool Site!"));
+		assertEquals("com.demo.customapp", WebToApkUi.sanitizePackage("com.demo.Custom App"));
+
+		File tmp = Files.createTempDirectory("pide-v224").toFile();
+		try {
+			File webDir = new File(tmp, "LandingSite");
+			Fs.write(new File(webDir, "index.html"), "<html><link rel='stylesheet' href='styles/main.css'><body><h1>Hi</h1><script src='app.js'></script></body></html>");
+			Fs.write(new File(webDir, "about.html"), "<html><body>About</body></html>");
+			Fs.write(new File(webDir, "styles/main.css"), "body { color: #111; }");
+			Fs.write(new File(webDir, "app.js"), "console.log('ready');");
+			Fs.write(new File(webDir, "build/ignored.html"), "should skip");
+
+			assertTrue(WebToApkUi.isWebProject(webDir));
+			List<String> htmlEntries = WebToApkUi.listHtmlEntries(webDir);
+			assertEquals(2, htmlEntries.size());
+			assertEquals("index.html", htmlEntries.get(0));
+
+			File androidOut = new File(tmp, "LandingSite_APK");
+			WebToApkUi.Result res = WebToApkUi.generateAndroidWrapper(
+					webDir, androidOut, "Landing App", "com.web.landing.app", "index.html", true, true, true);
+			assertTrue(GitHubBuild.isGradleProject(androidOut));
+			assertEquals(4, res.assetCount);
+			assertTrue(res.mainActivity.isFile());
+
+			String javaSrc = Fs.read(res.mainActivity);
+			assertTrue(javaSrc.contains("file:///android_asset/www/index.html"));
+			assertTrue(javaSrc.contains("setJavaScriptEnabled(true)"));
+			assertTrue(javaSrc.contains("FLAG_FULLSCREEN"));
+			assertTrue(javaSrc.contains("setBuiltInZoomControls(true)"));
+			assertTrue(new File(androidOut, "app/src/main/assets/www/styles/main.css").isFile());
+			assertFalse(new File(androidOut, "app/src/main/assets/www/build/ignored.html").exists());
+			assertTrue(Fs.read(new File(androidOut, "app/src/main/AndroidManifest.xml")).contains("android.permission.INTERNET"));
+			assertTrue(Fs.read(new File(androidOut, "app/src/main/res/values/strings.xml")).contains("Landing App"));
+
+			// XML container detection & flexible Node.group()
+			assertTrue(XmlDoc.isContainer("com.google.android.material.chip.ChipGroup"));
+			assertTrue(XmlDoc.isContainer("RadioGroup"));
+			assertTrue(XmlDoc.isContainer("androidx.constraintlayout.widget.ConstraintLayout"));
+			assertTrue(XmlDoc.isContainer("androidx.core.widget.NestedScrollView"));
+			assertFalse(XmlDoc.isContainer("com.google.android.material.textfield.TextInputLayout"));
+
+			assertTrue(new XmlDesigner.Node("com.google.android.material.chip.ChipGroup").group());
+			assertTrue(new XmlDesigner.Node("RadioGroup").group());
+			assertTrue(new XmlDesigner.Node("GridLayout").group());
+			assertTrue(new XmlDesigner.Node("androidx.constraintlayout.widget.ConstraintLayout").group());
+
+			HashMap<String, String> paletteKeys = new HashMap<String, String>();
+			for (String[] row : XmlDesigner.ITEMS) paletteKeys.put(row[1], row[2]);
+			assertTrue(paletteKeys.containsKey("ConstraintLayout"));
+			assertTrue(paletteKeys.containsKey("ChipGroup"));
+			assertTrue(paletteKeys.containsKey("TabLayout"));
+			assertTrue(paletteKeys.containsKey("ExtendedFAB"));
+			assertTrue(paletteKeys.containsKey("RatingBar"));
+			assertTrue(paletteKeys.containsKey("Spinner"));
+			assertTrue(paletteKeys.containsKey("CalendarView"));
+			assertEquals("Preset:LoginBox", paletteKeys.get("LoginBox"));
+			assertEquals("Preset:ProfileCard", paletteKeys.get("ProfileCard"));
+
+			// Render upgraded widgets via XmlPreview under Robolectric
+			android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+			String sampleXml = "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+					+ "    android:layout_width=\"match_parent\"\n"
+					+ "    android:layout_height=\"wrap_content\"\n"
+					+ "    android:orientation=\"vertical\">\n"
+					+ "    <com.google.android.material.tabs.TabLayout android:layout_width=\"match_parent\" android:layout_height=\"wrap_content\" />\n"
+					+ "    <androidx.appcompat.widget.SearchView android:layout_width=\"match_parent\" android:layout_height=\"wrap_content\" />\n"
+					+ "    <com.google.android.material.chip.ChipGroup android:layout_width=\"match_parent\" android:layout_height=\"wrap_content\" />\n"
+					+ "    <RatingBar android:layout_width=\"wrap_content\" android:layout_height=\"wrap_content\" />\n"
+					+ "    <Spinner android:layout_width=\"match_parent\" android:layout_height=\"wrap_content\" />\n"
+					+ "    <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton android:layout_width=\"wrap_content\" android:layout_height=\"wrap_content\" />\n"
+					+ "</LinearLayout>\n";
+			android.view.View rendered = XmlPreview.render(ctx, sampleXml, null);
+			assertNotNull(rendered);
+			assertEquals(6, ((android.view.ViewGroup) rendered).getChildCount());
+		} finally {
+			deleteTree(tmp);
+		}
+	}
+
+	@Test
+	public void v225_prefsThemeTypeAwareAutocompleteAndDexZipValidation() throws Exception {
+		android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+		assertEquals("Pocket IDE", VTheme.get(VTheme.POCKET_STUDIO).name);
+
+		VPrefs prefs = new VPrefs(ctx);
+		assertEquals(VTheme.POCKET_STUDIO, prefs.theme);
+		assertTrue(prefs.kotlinSafeMode);
+		assertTrue(prefs.rainbowBrackets);
+		assertTrue(prefs.stickyHeader);
+		assertTrue(prefs.floatingSuggest);
+		assertTrue(prefs.autoImport);
+
+		prefs.theme = 1;
+		prefs.fontSize = 18;
+		prefs.lineSpacingIdx = 3;
+		prefs.uiDensity = 2;
+		prefs.autoSaveDelayMs = 3000;
+		prefs.trimTrailing = true;
+		prefs.keepScreenOn = true;
+		prefs.kotlinSafeMode = false;
+		prefs.kotlinJvmTarget = "17";
+		prefs.save();
+
+		VPrefs reloaded = new VPrefs(ctx);
+		assertEquals(1, reloaded.theme);
+		assertEquals(18, reloaded.fontSize);
+		assertEquals(3, reloaded.lineSpacingIdx);
+		assertEquals(1.45f, reloaded.lineSpacingMult(), 0.01f);
+		assertEquals(2, reloaded.uiDensity);
+		assertEquals(3000, reloaded.autoSaveDelayMs);
+		assertTrue(reloaded.trimTrailing);
+		assertTrue(reloaded.keepScreenOn);
+		assertFalse(VPrefs.isKotlinSafeMode(ctx));
+		assertEquals("17", VPrefs.getKotlinJvmTarget(ctx));
+
+		reloaded.resetDefaults();
+		assertEquals(VTheme.POCKET_STUDIO, reloaded.theme);
+		assertEquals(13, reloaded.fontSize);
+		assertTrue(VPrefs.isKotlinSafeMode(ctx));
+		assertEquals("auto", VPrefs.getKotlinJvmTarget(ctx));
+
+		// Type inference + member completion
+		String ktSrc = "val items = mutableListOf(\"a\")\nval title: String = \"hi\"\nval prefs = getSharedPreferences(\"cfg\", 0)\n";
+		assertEquals("List", Complete.inferReceiverType(ktSrc, Lang.KOTLIN, "items"));
+		assertEquals("String", Complete.inferReceiverType(ktSrc, Lang.KOTLIN, "title"));
+		assertEquals("SharedPreferences", Complete.inferReceiverType(ktSrc, Lang.KOTLIN, "prefs"));
+
+		ArrayList<Complete.Item> listMembers = Complete.suggestMembers(Lang.KOTLIN, "items", "for", "List", 10);
+		boolean hasForEach = false;
+		for (Complete.Item it : listMembers) if (it.label.startsWith("forEach")) hasForEach = true;
+		assertTrue(hasForEach);
+
+		ArrayList<Complete.Item> strMembers = Complete.suggestMembers(Lang.KOTLIN, "title", "sub", "String", 10);
+		boolean hasSub = false;
+		for (Complete.Item it : strMembers) if (it.label.startsWith("substring")) hasSub = true;
+		assertTrue(hasSub);
+
+		// Compose snippets & fuzzy CamelCase matching
+		ArrayList<Complete.Item> compSnips = Complete.suggest(Lang.KOTLIN, "comp", Collections.<String>emptyList(), 10);
+		boolean hasComposable = false;
+		for (Complete.Item it : compSnips) if ("composable".equals(it.label) && it.kind == Complete.SNIPPET) hasComposable = true;
+		assertTrue(hasComposable);
+
+		assertTrue(Complete.isSubsequence("rv", "recyclerview"));
+		assertFalse(Complete.isSubsequence("xyz", "recyclerview"));
+
+		// DEX archive validation
+		File tmp = Files.createTempDirectory("pide-v225-dex").toFile();
+		try {
+			File missing = new File(tmp, "missing.jar");
+			assertFalse(PcKotlinc.isValidDexZip(missing));
+
+			File noDexZip = new File(tmp, "nodex.jar");
+			try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(noDexZip))) {
+				zos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+				zos.write("Manifest-Version: 1.0\n".getBytes(StandardCharsets.UTF_8));
+				zos.closeEntry();
+			}
+			assertFalse(PcKotlinc.isValidDexZip(noDexZip));
+
+			File validDexZip = new File(tmp, "valid.jar");
+			try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(validDexZip))) {
+				zos.putNextEntry(new ZipEntry("classes.dex"));
+				byte[] payload = new byte[4096];
+				new java.util.Random(42L).nextBytes(payload);
+				zos.write(payload);
+				zos.closeEntry();
+			}
+			assertTrue(PcKotlinc.isValidDexZip(validDexZip));
 		} finally {
 			deleteTree(tmp);
 		}

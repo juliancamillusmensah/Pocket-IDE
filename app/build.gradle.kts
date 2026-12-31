@@ -17,8 +17,8 @@ android {
     applicationId = "com.pocketide.julian"
     minSdk = 24
     targetSdk = 37
-    versionCode = 15
-    versionName = "2.23"
+    versionCode = 19
+    versionName = "2.27"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

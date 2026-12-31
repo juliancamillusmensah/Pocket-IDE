@@ -29,6 +29,11 @@ final class EditorOverlays {
 		void onQuickFix(Diag.Issue issue);
 
 		void onShowProblems();
+
+		default void onQuickFixMenu(Diag.Issue issue) {
+			if (issue != null && issue.hasFix()) onQuickFix(issue);
+			else onShowProblems();
+		}
 	}
 
 	private final Context ctx;
@@ -55,15 +60,15 @@ final class EditorOverlays {
 		this.parent = parent;
 		this.host = host;
 
-		// 1. Floating autocomplete popup
+		// 1. Floating autocomplete popup (Obsidian Precision)
 		acPopup = new LinearLayout(ctx);
 		acPopup.setOrientation(LinearLayout.VERTICAL);
 		GradientDrawable acBg = new GradientDrawable();
-		acBg.setColor(VTheme.blend(th.bg, th.surface, 0.92f));
-		acBg.setCornerRadius(dp(14));
-		acBg.setStroke(Math.max(1, dp(1)), alpha(th.accent, 0x66));
+		acBg.setColor(th.surface);
+		acBg.setCornerRadius(dp(12));
+		acBg.setStroke(Math.max(1, dp(1)), th.border);
 		acPopup.setBackground(acBg);
-		if (Build.VERSION.SDK_INT >= 21) acPopup.setElevation(dp(10));
+		if (Build.VERSION.SDK_INT >= 21) acPopup.setElevation(dp(12));
 		acPopup.setVisibility(View.GONE);
 
 		acScroll = new ScrollView(ctx);
@@ -82,9 +87,9 @@ final class EditorOverlays {
 		hintPill.setOrientation(LinearLayout.VERTICAL);
 		hintPill.setPadding(dp(12), dp(7), dp(12), dp(7));
 		GradientDrawable hpBg = new GradientDrawable();
-		hpBg.setColor(VTheme.blend(th.bg, th.accent, 0.16f));
-		hpBg.setCornerRadius(dp(12));
-		hpBg.setStroke(Math.max(1, dp(1)), alpha(th.accent, 0x88));
+		hpBg.setColor(VTheme.blend(th.surface, th.accent, 0.14f));
+		hpBg.setCornerRadius(dp(10));
+		hpBg.setStroke(Math.max(1, dp(1)), alpha(th.accent, 0x66));
 		hintPill.setBackground(hpBg);
 		if (Build.VERSION.SDK_INT >= 21) hintPill.setElevation(dp(9));
 		hintPill.setVisibility(View.GONE);
@@ -119,8 +124,8 @@ final class EditorOverlays {
 		if (Build.VERSION.SDK_INT >= 21) bulbBtn.setElevation(dp(8));
 		bulbBtn.setVisibility(View.GONE);
 		bulbBtn.setOnClickListener(v -> {
-			if (curIssue != null && curIssue.hasFix()) {
-				host.onQuickFix(curIssue);
+			if (curIssue != null) {
+				host.onQuickFixMenu(curIssue);
 			} else {
 				host.onShowProblems();
 			}
@@ -244,12 +249,14 @@ final class EditorOverlays {
 			return;
 		}
 		boolean fixable = issue.hasFix();
-		bulbBtn.setText(fixable ? "💡 " + shortFix(issue.fixLabel) : (issue.isWarning() ? "💡 Warning" : "💡 Error"));
+		bulbBtn.setText(fixable ? "✦ " + shortFix(issue.fixLabel) + " ▾" : (issue.isWarning() ? "▲ Warning ▾" : "● Error ▾"));
 		GradientDrawable bg = new GradientDrawable();
-		bg.setColor(fixable ? 0xFFFACC15 : (issue.isWarning() ? th.warn : th.error));
-		bg.setCornerRadius(dp(14));
+		bg.setColor(th.surface);
+		int edge = fixable ? th.warn : (issue.isWarning() ? th.warn : th.error);
+		bg.setStroke(Math.max(1, dp(1)), alpha(edge, 0xAA));
+		bg.setCornerRadius(dp(10));
 		bulbBtn.setBackground(bg);
-		bulbBtn.setTextColor(fixable ? 0xFF0E1014 : 0xFFFFFFFF);
+		bulbBtn.setTextColor(edge);
 
 		int y = Math.max(dp(6), Math.min(caretRect[1] - dp(4), parent.getHeight() - dp(44)));
 		FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) bulbBtn.getLayoutParams();

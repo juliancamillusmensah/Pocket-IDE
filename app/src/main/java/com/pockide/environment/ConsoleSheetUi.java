@@ -24,19 +24,24 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 
-/** Liquid Glass bottom sheet for the shared IDE Console and live process Logcat viewer. */
+/** Obsidian Precision bottom sheet for the shared IDE Console, live Logcat viewer, and Crash Decoder. */
 final class ConsoleSheetUi {
 	private static final int MODE_CONSOLE = 0, MODE_LOGCAT = 1;
-	private static final int COLOR_INFO = 0xFF38BDF8;
+	private static final int COLOR_INFO = 0xFF60A5FA;
 
 	interface AiCallback {
 		void askAi(String prompt);
+	}
+
+	interface JumpCallback {
+		void onJump(String fileName, int line1Based);
 	}
 
 	private final Activity act;
 	private final VTheme th;
 	private final ExecutorService io;
 	private final AiCallback ai;
+	private final JumpCallback jump;
 	private final Handler main = new Handler(Looper.getMainLooper());
 
 	private Sheet sheet;
@@ -61,19 +66,24 @@ final class ConsoleSheetUi {
 		}
 	};
 
-	private ConsoleSheetUi(Activity act, VTheme th, ExecutorService io, AiCallback ai) {
+	private ConsoleSheetUi(Activity act, VTheme th, ExecutorService io, AiCallback ai, JumpCallback jump) {
 		this.act = act;
 		this.th = th;
 		this.io = io;
 		this.ai = ai;
+		this.jump = jump;
 	}
 
 	static void show(Activity act, VTheme th, ExecutorService io) {
-		show(act, th, io, null);
+		show(act, th, io, null, null);
 	}
 
 	static void show(Activity act, VTheme th, ExecutorService io, AiCallback ai) {
-		new ConsoleSheetUi(act, th, io, ai).open();
+		show(act, th, io, ai, null);
+	}
+
+	static void show(Activity act, VTheme th, ExecutorService io, AiCallback ai, JumpCallback jump) {
+		new ConsoleSheetUi(act, th, io, ai, jump).open();
 	}
 
 	private int dp(int v) {
@@ -164,6 +174,10 @@ final class ConsoleSheetUi {
 		LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
 		clp.leftMargin = dp(6);
 		top.addView(clearBtn, clp);
+		TextView decodeBtn = chip("Decode", false, v -> openCrashDecoderSheet(""));
+		LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
+		dlp.leftMargin = dp(6);
+		top.addView(decodeBtn, dlp);
 		sheet.add(top, 2);
 
 		// Search input
@@ -314,6 +328,26 @@ final class ConsoleSheetUi {
 		msg.setPadding(0, dp(2), 0, 0);
 		row.addView(msg);
 
+		final CrashDecoder.Frame frame = (e.level == 'E' || e.level == 'F' || e.level == 'W')
+				? CrashDecoder.firstFrame(e.msg) : null;
+		if (frame != null && frame.hasLocation()) {
+			LinearLayout jRow = new LinearLayout(act);
+			jRow.setPadding(0, dp(5), 0, 0);
+			TextView jChip = tv("Jump → " + frame.label(), 11, th.accent, true);
+			jChip.setPadding(dp(9), dp(4), dp(9), dp(4));
+			jChip.setBackground(box(alpha(th.accent, 0x22), 8, alpha(th.accent, 0x55)));
+			jChip.setOnClickListener(v -> {
+				if (jump != null) {
+					sheet.dismiss();
+					jump.onJump(frame.fileName, frame.line);
+				} else {
+					openCrashDecoderSheet(e.msg);
+				}
+			});
+			jRow.addView(jChip);
+			row.addView(jRow);
+		}
+
 		View div = new View(act);
 		div.setBackgroundColor(th.border);
 		LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, 1);
@@ -327,12 +361,102 @@ final class ConsoleSheetUi {
 			full.setTextIsSelectable(true);
 			full.setPadding(dp(12), dp(12), dp(12), dp(12));
 			full.setBackground(box(th.bg, 12, th.border));
-			ds.add(full, 4).buttons("Close", "Copy", () -> {
+			ds.add(full, 4);
+			if (frame != null && frame.hasLocation()) {
+				ds.action(Ic.CODE, "Decode stacktrace", "Inspect frames & jump to source line", false,
+						() -> openCrashDecoderSheet(e.msg));
+			}
+			ds.buttons("Close", "Copy", () -> {
 				copyText(e.formatted());
 				return true;
 			}).show();
 		});
 		return row;
+	}
+
+	private void openCrashDecoderSheet(String initial) {
+		final Sheet ds = new Sheet(act, th).title("Crash Decoder", "Paste a stacktrace to decode & jump to line");
+		final EditText input = new EditText(act);
+		input.setHint("Paste FATAL EXCEPTION / stack trace here…");
+		input.setHintTextColor(th.muted);
+		input.setTextColor(th.fg);
+		input.setTextSize(12);
+		input.setTypeface(Typeface.MONOSPACE);
+		input.setMinLines(4);
+		input.setMaxLines(7);
+		input.setGravity(Gravity.TOP | Gravity.START);
+		input.setBackground(box(th.bg, 12, th.border));
+		input.setPadding(dp(12), dp(10), dp(12), dp(10));
+		if (initial != null && !initial.isEmpty()) input.setText(initial);
+		ds.add(input, 4);
+
+		final LinearLayout outBox = new LinearLayout(act);
+		outBox.setOrientation(LinearLayout.VERTICAL);
+		ds.add(outBox, 8);
+
+		final Runnable decodeNow = () -> {
+			outBox.removeAllViews();
+			CrashDecoder.Decoded d = CrashDecoder.decode(input.getText().toString());
+			if (d.exception.isEmpty() && d.frames.isEmpty()) {
+				TextView e = tv("No stacktrace frames detected yet. Paste an Android/Kotlin/Java crash log above.", 12, th.muted, false);
+				e.setPadding(dp(4), dp(6), dp(4), dp(6));
+				outBox.addView(e);
+				return;
+			}
+			LinearLayout summary = new LinearLayout(act);
+			summary.setOrientation(LinearLayout.VERTICAL);
+			summary.setPadding(dp(12), dp(10), dp(12), dp(10));
+			summary.setBackground(box(th.surface, 12, th.border));
+			if (!d.exception.isEmpty()) {
+				summary.addView(tv(d.exception + (d.summary.isEmpty() ? "" : ": " + d.summary), 13, th.error, true));
+			}
+			if (!d.plainHint.isEmpty()) {
+				TextView h = tv(d.plainHint, 12, th.fg, false);
+				h.setPadding(0, dp(4), 0, 0);
+				summary.addView(h);
+			}
+			outBox.addView(summary, new LinearLayout.LayoutParams(-1, -2));
+
+			int maxFrames = Math.min(d.frames.size(), 12);
+			for (int i = 0; i < maxFrames; i++) {
+				final CrashDecoder.Frame f = d.frames.get(i);
+				boolean appFrame = !CrashDecoder.isFrameworkSymbol(f.symbol);
+				LinearLayout fr = new LinearLayout(act);
+				fr.setGravity(Gravity.CENTER_VERTICAL);
+				fr.setMinimumHeight(dp(48));
+				fr.setPadding(dp(10), dp(8), dp(10), dp(8));
+				fr.setBackground(box(appFrame ? alpha(th.accent, 0x16) : th.surface, 10, appFrame ? alpha(th.accent, 0x55) : th.border));
+				LinearLayout mid = new LinearLayout(act);
+				mid.setOrientation(LinearLayout.VERTICAL);
+				mid.addView(tv(f.label(), 13, appFrame ? th.accent : th.fg, appFrame));
+				if (!f.symbol.isEmpty()) {
+					TextView sym = tv(f.symbol, 10, th.muted, false);
+					sym.setTypeface(Typeface.MONOSPACE);
+					mid.addView(sym);
+				}
+				fr.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+				if (jump != null && f.hasLocation()) {
+					TextView go = tv("Open", 12, appFrame ? th.accent : th.muted, true);
+					go.setPadding(dp(10), dp(6), dp(6), dp(6));
+					fr.addView(go);
+					fr.setOnClickListener(v -> {
+						ds.dismiss();
+						if (sheet != null) sheet.dismiss();
+						jump.onJump(f.fileName, f.line);
+					});
+				}
+				LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
+				flp.topMargin = dp(6);
+				outBox.addView(fr, flp);
+			}
+		};
+
+		TextView btn = chip("Decode Stacktrace", true, v -> decodeNow.run());
+		btn.setGravity(Gravity.CENTER);
+		btn.setMinimumHeight(dp(48));
+		ds.add(btn, 6);
+		if (initial != null && !initial.isEmpty()) decodeNow.run();
+		ds.done("Close").show();
 	}
 
 	private int levelColor(char lv) {

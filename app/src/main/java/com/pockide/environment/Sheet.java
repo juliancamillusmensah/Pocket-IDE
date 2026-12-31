@@ -38,8 +38,10 @@ final class Sheet {
 	private final Activity act;
 	private final VTheme th;
 	private final Dialog dialog;
-	private final LinearLayout panel, head, body, foot;
-	private final CapScroll scroll;
+	private final SheetPanel panel;
+	private final FrameLayout grab;
+	private final LinearLayout head, body, foot;
+	private final ScrollView scroll;
 	private EditText focus;
 	private TextView positive;
 	private LinearLayout tileRow;
@@ -52,31 +54,34 @@ final class Sheet {
 		this.th = th;
 		dialog = new Dialog(act, th.light ? android.R.style.Theme_DeviceDefault_Light_Dialog_NoActionBar : android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
 
-		float r = dp(28);
+		float r = dp(24);
 		GradientDrawable bg = new GradientDrawable();
-		bg.setColor(VTheme.blend(th.bar, th.fg, 0.03f));
+		bg.setColor(th.bar);
 		bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
 		bg.setStroke(Math.max(1, dp(1)), th.border);
 
-		panel = new LinearLayout(act);
+		panel = new SheetPanel(act);
 		panel.setOrientation(LinearLayout.VERTICAL);
 		panel.setBackground(bg);
 
-		// drag handle (the whole strip is the grab area)
-		FrameLayout grab = new FrameLayout(act);
+		// minimal centered drag handle with crisp hairline divider
+		grab = new FrameLayout(act);
 		View handle = new View(act);
-		handle.setBackground(shape(VTheme.blend(th.bar, th.fg, 0.28f), dp(3), 0));
-		grab.addView(handle, new FrameLayout.LayoutParams(dp(40), dp(4), Gravity.CENTER));
+		handle.setBackground(shape(VTheme.blend(th.bar, th.fg, 0.24f), dp(3), 0));
+		grab.addView(handle, new FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER));
 		grab.setOnTouchListener(new DragClose());
-		panel.addView(grab, new LinearLayout.LayoutParams(-1, dp(24)));
+		panel.addView(grab, new LinearLayout.LayoutParams(-1, dp(22)));
+
+		View accentBar = new View(act);
+		accentBar.setBackgroundColor(th.border);
+		panel.addView(accentBar, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2)));
 
 		head = new LinearLayout(act);
 		head.setOrientation(LinearLayout.VERTICAL);
-		head.setPadding(dp(22), 0, dp(22), dp(6));
+		head.setPadding(dp(22), dp(12), dp(22), dp(6));
 		panel.addView(head);
 
-		int maxH = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.9f) - dp(60);
-		scroll = new CapScroll(act, maxH);
+		scroll = new ScrollView(act);
 		scroll.setVerticalScrollBarEnabled(false);
 		body = new LinearLayout(act);
 		body.setOrientation(LinearLayout.VERTICAL);
@@ -85,7 +90,7 @@ final class Sheet {
 		panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
 
 		foot = new LinearLayout(act);
-		foot.setPadding(dp(16), dp(6), dp(16), dp(18));
+		foot.setPadding(dp(16), dp(8), dp(16), dp(16));
 		foot.setVisibility(View.GONE);
 		panel.addView(foot, new LinearLayout.LayoutParams(-1, -2));
 
@@ -94,10 +99,11 @@ final class Sheet {
 		Window w = dialog.getWindow();
 		if (w != null) {
 			w.setBackgroundDrawable(new ColorDrawable(0));
-			w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
-			w.setGravity(Gravity.BOTTOM);
+			int maxW = Math.min(act.getResources().getDisplayMetrics().widthPixels, dp(560));
+			w.setLayout(maxW, WindowManager.LayoutParams.WRAP_CONTENT);
+			w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
 			w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-			w.setDimAmount(0.55f);
+			w.setDimAmount(0.62f);
 			w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 			w.getAttributes().windowAnimations = android.R.style.Animation_InputMethod;
 		}
@@ -132,8 +138,8 @@ final class Sheet {
 	}
 
 	private GradientDrawable orange(float radiusPx, boolean danger) {
-		int base = danger ? th.error : th.accent;
-		GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{VTheme.blend(base, 0xFFFFFFFF, 0.22f), base});
+		GradientDrawable g = new GradientDrawable();
+		g.setColor(danger ? th.error : th.accent);
 		g.setCornerRadius(radiusPx);
 		return g;
 	}
@@ -247,7 +253,8 @@ final class Sheet {
 		endTiles();
 		LinearLayout r = new LinearLayout(act);
 		r.setGravity(Gravity.CENTER_VERTICAL);
-		r.setPadding(dp(16), dp(14), dp(16), dp(14));
+		r.setMinimumHeight(dp(48));
+		r.setPadding(dp(16), dp(12), dp(16), dp(12));
 		r.setBackground(ripple(selected ? alpha(th.accent, 0x22) : 0, dp(16), 0));
 		TextView t = text(label, 16, selected ? th.accent : th.fg, selected);
 		r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -271,6 +278,7 @@ final class Sheet {
 		int col = danger ? th.error : th.accent;
 		LinearLayout r = new LinearLayout(act);
 		r.setGravity(Gravity.CENTER_VERTICAL);
+		r.setMinimumHeight(dp(48));
 		r.setPadding(dp(8), dp(8), dp(8), dp(8));
 		r.setBackground(ripple(0, dp(18), 0));
 		r.addView(tile(iconKind, col, 44));
@@ -357,18 +365,24 @@ final class Sheet {
 		if (negative != null) {
 			TextView n = text(negative, 15, th.fg, true);
 			n.setGravity(Gravity.CENTER);
+			n.setSingleLine(true);
+			n.setEllipsize(TextUtils.TruncateAt.END);
+			n.setPadding(dp(12), 0, dp(12), 0);
 			n.setBackground(ripple(0, dp(26), th.border));
 			n.setOnClickListener(v -> dismiss());
-			foot.addView(n, new LinearLayout.LayoutParams(0, dp(52), 1f));
+			foot.addView(n, new LinearLayout.LayoutParams(0, dp(50), 1f));
 		}
 		TextView p = text(positiveLabel, 15, th.onAccent, true);
 		p.setGravity(Gravity.CENTER);
+		p.setSingleLine(true);
+		p.setEllipsize(TextUtils.TruncateAt.END);
+		p.setPadding(dp(12), 0, dp(12), 0);
 		p.setBackground(orange(dp(26), danger));
 		p.setOnClickListener(v -> {
 			if (go == null || go.run()) dismiss();
 		});
 		positive = p;
-		LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, dp(52), negative != null ? 1.4f : 1f);
+		LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, dp(50), negative != null ? 1.4f : 1f);
 		if (negative != null) pl.leftMargin = dp(10);
 		foot.addView(p, pl);
 		return this;
@@ -415,20 +429,43 @@ final class Sheet {
 
 	// ------------------------------------------------------------------ behaviour
 
-	/** Scroll view that never grows taller than the space the sheet may use. */
-	private static final class CapScroll extends ScrollView {
-		private final int max;
-
-		CapScroll(Context c, int max) {
+	/** Measures header + footer first so the scroll body never pushes action buttons off small or landscape screens. */
+	private final class SheetPanel extends LinearLayout {
+		SheetPanel(Context c) {
 			super(c);
-			this.max = max;
 		}
 
 		@Override
-		protected void onMeasure(int w, int h) {
-			int parent = MeasureSpec.getSize(h);
-			int cap = parent > 0 ? Math.min(max, parent) : max;
-			super.onMeasure(w, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+		protected void onMeasure(int wSpec, int hSpec) {
+			android.graphics.Rect vis = new android.graphics.Rect();
+			getWindowVisibleDisplayFrame(vis);
+			int dmH = getResources().getDisplayMetrics().heightPixels;
+			int availH = vis.height() > dp(120) ? Math.min(vis.height(), dmH) : dmH;
+			int maxPanelH = (int) (availH * 0.90f);
+			if (MeasureSpec.getMode(hSpec) != MeasureSpec.UNSPECIFIED) {
+				maxPanelH = Math.min(maxPanelH, MeasureSpec.getSize(hSpec));
+			}
+
+			int wMax = MeasureSpec.getMode(wSpec) == MeasureSpec.UNSPECIFIED
+					? Math.min(getResources().getDisplayMetrics().widthPixels, dp(560))
+					: MeasureSpec.getSize(wSpec);
+			int childW = MeasureSpec.makeMeasureSpec(wMax, MeasureSpec.EXACTLY);
+			int looseH = MeasureSpec.makeMeasureSpec(maxPanelH, MeasureSpec.AT_MOST);
+
+			measureChildWithMargins(grab, childW, 0, looseH, 0);
+			measureChildWithMargins(head, childW, 0, looseH, 0);
+			int footH = 0;
+			if (foot.getVisibility() != View.GONE) {
+				measureChildWithMargins(foot, childW, 0, looseH, 0);
+				footH = foot.getMeasuredHeight();
+			}
+
+			int chrome = grab.getMeasuredHeight() + head.getMeasuredHeight() + footH + getPaddingTop() + getPaddingBottom();
+			int scrollMax = Math.max(dp(96), maxPanelH - chrome);
+			measureChildWithMargins(scroll, childW, 0, MeasureSpec.makeMeasureSpec(scrollMax, MeasureSpec.AT_MOST), 0);
+
+			int totalH = Math.min(maxPanelH, chrome + scroll.getMeasuredHeight());
+			setMeasuredDimension(wMax, totalH);
 		}
 	}
 

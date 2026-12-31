@@ -127,6 +127,34 @@ final class LearnProgress {
 		return out;
 	}
 
+	static int level(Context ctx) {
+		return 1 + (xp(ctx) / 100);
+	}
+
+	static int xpIntoLevel(Context ctx) {
+		return xp(ctx) % 100;
+	}
+
+	static boolean isWalkthroughStepDone(Context ctx, String wtId, int stepIdx) {
+		return ctx != null && sp(ctx).getBoolean("wt_" + wtId + "_" + stepIdx, false);
+	}
+
+	static void setWalkthroughStepDone(Context ctx, String wtId, int stepIdx, boolean done) {
+		if (ctx == null) return;
+		boolean was = isWalkthroughStepDone(ctx, wtId, stepIdx);
+		sp(ctx).edit().putBoolean("wt_" + wtId + "_" + stepIdx, done).apply();
+		if (done && !was) addXp(ctx, 10);
+	}
+
+	static int walkthroughDoneCount(Context ctx, LearnExtras.Walkthrough wt) {
+		if (ctx == null || wt == null) return 0;
+		int c = 0;
+		for (int i = 0; i < wt.steps.length; i++) {
+			if (isWalkthroughStepDone(ctx, wt.id, i)) c++;
+		}
+		return c;
+	}
+
 	static String dayKey(int dayOffset) {
 		long t = System.currentTimeMillis() + dayOffset * 86_400_000L;
 		return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date(t));
