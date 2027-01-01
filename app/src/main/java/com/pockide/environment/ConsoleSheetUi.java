@@ -12,19 +12,21 @@ import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.EditText;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.google.android.material.card.MaterialCardView;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 
-/** Obsidian Precision bottom sheet for the shared IDE Console, live Logcat viewer, and Crash Decoder. */
+/** Material 3 XML bottom sheet for the shared IDE Console, live Logcat viewer, and Crash Decoder. */
 final class ConsoleSheetUi {
 	private static final int MODE_CONSOLE = 0, MODE_LOGCAT = 1;
 	private static final int COLOR_INFO = 0xFF60A5FA;
@@ -112,11 +114,7 @@ final class ConsoleSheetUi {
 	}
 
 	private TextView chip(String label, boolean on, View.OnClickListener l) {
-		TextView t = tv(label, 12, on ? th.onAccent : th.fg, on);
-		t.setPadding(dp(11), dp(6), dp(11), dp(6));
-		t.setBackground(box(on ? th.accent : th.surface, 10, on ? 0 : th.border));
-		t.setOnClickListener(l);
-		return t;
+		return M3Ui.makePillChip(act, th, label, on, l);
 	}
 
 	private void toast(String m) {
@@ -124,6 +122,9 @@ final class ConsoleSheetUi {
 	}
 
 	private void open() {
+		LayoutInflater inflater = M3Ui.inflater(act);
+		View root = inflater.inflate(R.layout.sheet_console_m3, null, false);
+
 		sheet = new Sheet(act, th).title("Console & Logcat", "IDE output, preview logs, and live app logcat");
 		sheet.onClose(() -> {
 			closed = true;
@@ -131,8 +132,7 @@ final class ConsoleSheetUi {
 		});
 
 		// Mode + quick actions row
-		LinearLayout top = new LinearLayout(act);
-		top.setGravity(Gravity.CENTER_VERTICAL);
+		LinearLayout top = root.findViewById(R.id.console_top_row);
 		modeChips = new TextView[2];
 		String[] modes = {"Console", "Logcat"};
 		for (int i = 0; i < 2; i++) {
@@ -147,18 +147,21 @@ final class ConsoleSheetUi {
 			lp.rightMargin = dp(6);
 			top.addView(c, lp);
 		}
-		top.addView(new View(act), new LinearLayout.LayoutParams(0, 1, 1f));
 		autoChip = chip("Live", autoRefresh, v -> {
 			autoRefresh = !autoRefresh;
 			styleChips();
 			main.removeCallbacks(tick);
 			if (autoRefresh) main.postDelayed(tick, 2000);
 		});
-		top.addView(autoChip);
-		TextView refreshBtn = chip("↻", false, v -> load());
+		LinearLayout.LayoutParams liveLp = new LinearLayout.LayoutParams(-2, -2);
+		liveLp.leftMargin = dp(6);
+		top.addView(autoChip, liveLp);
+
+		TextView refreshBtn = chip("↻ Refresh", false, v -> load());
 		LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
 		rlp.leftMargin = dp(6);
 		top.addView(refreshBtn, rlp);
+
 		TextView clearBtn = chip("Clear", false, v -> {
 			if (mode == MODE_CONSOLE) {
 				ConsoleLog.clearConsole();
@@ -174,21 +177,15 @@ final class ConsoleSheetUi {
 		LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
 		clp.leftMargin = dp(6);
 		top.addView(clearBtn, clp);
+
 		TextView decodeBtn = chip("Decode", false, v -> openCrashDecoderSheet(""));
 		LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
 		dlp.leftMargin = dp(6);
 		top.addView(decodeBtn, dlp);
-		sheet.add(top, 2);
 
 		// Search input
-		EditText search = new EditText(act);
-		search.setHint("Filter by tag or text…");
-		search.setHintTextColor(th.muted);
-		search.setTextColor(th.fg);
-		search.setTextSize(13);
-		search.setSingleLine(true);
-		search.setBackground(box(th.surface, 12, th.border));
-		search.setPadding(dp(12), dp(9), dp(12), dp(9));
+		EditText search = root.findViewById(R.id.console_search_input);
+		M3Ui.styleInput(act, search, th, 12);
 		search.addTextChangedListener(new TextWatcher() {
 			public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
 			public void onTextChanged(CharSequence s, int a, int b, int c) {
@@ -197,13 +194,9 @@ final class ConsoleSheetUi {
 			}
 			public void afterTextChanged(Editable e) {}
 		});
-		sheet.add(search, 8);
 
 		// Level filter chips + Copy/Share
-		HorizontalScrollView hsv = new HorizontalScrollView(act);
-		hsv.setHorizontalScrollBarEnabled(false);
-		LinearLayout lvlRow = new LinearLayout(act);
-		lvlRow.setGravity(Gravity.CENTER_VERTICAL);
+		LinearLayout lvlRow = root.findViewById(R.id.console_level_row);
 		char[] lvls = {'A', 'D', 'I', 'W', 'E'};
 		String[] labels = {"All", "Debug", "Info", "Warn", "Error"};
 		levelChips = new TextView[lvls.length];
@@ -230,42 +223,28 @@ final class ConsoleSheetUi {
 			alp.leftMargin = dp(6);
 			lvlRow.addView(askAi, alp);
 		}
-		hsv.addView(lvlRow);
-		sheet.add(hsv, 8);
 
-		statusTxt = tv("", 11, th.muted, false);
-		statusTxt.setPadding(dp(2), dp(8), dp(2), dp(4));
-		sheet.add(statusTxt, 0);
+		statusTxt = root.findViewById(R.id.console_status_text);
+		statusTxt.setTextColor(th.muted);
 
-		listBox = new LinearLayout(act);
-		listBox.setOrientation(LinearLayout.VERTICAL);
-		listBox.setPadding(dp(8), dp(8), dp(8), dp(8));
-		listBox.setBackground(box(th.bg, 14, th.border));
-		sheet.add(listBox, 4);
+		MaterialCardView listCard = root.findViewById(R.id.console_list_card);
+		M3Ui.styleCard(act, listCard, th, 14, false);
+		listBox = root.findViewById(R.id.console_list_box);
 
-		sheet.done("Close");
-		sheet.show();
+		sheet.add(root, 2).done("Close").show();
 		load();
 		if (autoRefresh) main.postDelayed(tick, 2000);
 	}
 
 	private void styleChips() {
 		for (int i = 0; i < modeChips.length; i++) {
-			boolean on = i == mode;
-			modeChips[i].setTextColor(on ? th.onAccent : th.fg);
-			modeChips[i].setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-			modeChips[i].setBackground(box(on ? th.accent : th.surface, 10, on ? 0 : th.border));
+			M3Ui.stylePillChip(act, modeChips[i], th, i == mode);
 		}
 		char[] lvls = {'A', 'D', 'I', 'W', 'E'};
 		for (int i = 0; i < levelChips.length; i++) {
-			boolean on = minLevel == lvls[i];
-			levelChips[i].setTextColor(on ? th.onAccent : th.fg);
-			levelChips[i].setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-			levelChips[i].setBackground(box(on ? th.accent : th.surface, 10, on ? 0 : th.border));
+			M3Ui.stylePillChip(act, levelChips[i], th, minLevel == lvls[i]);
 		}
-		autoChip.setTextColor(autoRefresh ? th.onAccent : th.fg);
-		autoChip.setTypeface(autoRefresh ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-		autoChip.setBackground(box(autoRefresh ? th.accent : th.surface, 10, autoRefresh ? 0 : th.border));
+		M3Ui.stylePillChip(act, autoChip, th, autoRefresh);
 	}
 
 	private void load() {
@@ -307,13 +286,14 @@ final class ConsoleSheetUi {
 	private View rowView(ConsoleLog.Entry e) {
 		LinearLayout row = new LinearLayout(act);
 		row.setOrientation(LinearLayout.VERTICAL);
-		row.setPadding(dp(8), dp(6), dp(8), dp(6));
+		row.setMinimumHeight(dp(48));
+		row.setPadding(dp(8), dp(8), dp(8), dp(6));
 
 		int color = levelColor(e.level);
 		LinearLayout head = new LinearLayout(act);
 		head.setGravity(Gravity.CENTER_VERTICAL);
 		TextView badge = tv(String.valueOf(e.level), 10, color, true);
-		badge.setPadding(dp(5), dp(1), dp(5), dp(1));
+		badge.setPadding(dp(6), dp(2), dp(6), dp(2));
 		badge.setBackground(box(alpha(color, 0x24), 4, 0));
 		head.addView(badge);
 
@@ -325,17 +305,19 @@ final class ConsoleSheetUi {
 		TextView msg = tv(e.msg, 12, e.level == 'E' || e.level == 'F' ? th.error : e.level == 'W' ? th.warn : th.fg, false);
 		msg.setTypeface(Typeface.MONOSPACE);
 		msg.setMaxLines(4);
-		msg.setPadding(0, dp(2), 0, 0);
+		msg.setPadding(0, dp(3), 0, 0);
 		row.addView(msg);
 
 		final CrashDecoder.Frame frame = (e.level == 'E' || e.level == 'F' || e.level == 'W')
 				? CrashDecoder.firstFrame(e.msg) : null;
 		if (frame != null && frame.hasLocation()) {
 			LinearLayout jRow = new LinearLayout(act);
-			jRow.setPadding(0, dp(5), 0, 0);
-			TextView jChip = tv("Jump → " + frame.label(), 11, th.accent, true);
-			jChip.setPadding(dp(9), dp(4), dp(9), dp(4));
-			jChip.setBackground(box(alpha(th.accent, 0x22), 8, alpha(th.accent, 0x55)));
+			jRow.setPadding(0, dp(6), 0, 0);
+			TextView jChip = tv("Jump → " + frame.label(), 12, th.accent, true);
+			jChip.setGravity(Gravity.CENTER);
+			jChip.setMinimumHeight(dp(48));
+			jChip.setPadding(dp(14), dp(8), dp(14), dp(8));
+			jChip.setBackground(box(alpha(th.accent, 0x22), 10, alpha(th.accent, 0x55)));
 			jChip.setOnClickListener(v -> {
 				if (jump != null) {
 					sheet.dismiss();
@@ -452,8 +434,6 @@ final class ConsoleSheetUi {
 		};
 
 		TextView btn = chip("Decode Stacktrace", true, v -> decodeNow.run());
-		btn.setGravity(Gravity.CENTER);
-		btn.setMinimumHeight(dp(48));
 		ds.add(btn, 6);
 		if (initial != null && !initial.isEmpty()) decodeNow.run();
 		ds.done("Close").show();

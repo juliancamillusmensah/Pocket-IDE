@@ -96,6 +96,9 @@ final class GitHubBuild {
 		BuildLog.Result log;
 		File apk;
 		boolean saved;
+		String cacheSummary = "";
+		File cacheBinDir;
+		final ArrayList<BuildCache.StepCacheEvent> cacheEvents = new ArrayList<BuildCache.StepCacheEvent>();
 		final ArrayList<Task> tasks = new ArrayList<Task>();
 	}
 
@@ -144,6 +147,9 @@ final class GitHubBuild {
 			c.log = S.log;
 			c.apk = S.apk;
 			c.saved = S.saved;
+			c.cacheSummary = S.cacheSummary;
+			c.cacheBinDir = S.cacheBinDir;
+			c.cacheEvents.addAll(S.cacheEvents);
 			for (Task t : S.tasks) {
 				Task n = new Task(t.name);
 				n.detail = t.detail;
@@ -221,6 +227,9 @@ final class GitHubBuild {
 			S.apk = null;
 			S.saved = false;
 			S.notes = "";
+			S.cacheSummary = "";
+			S.cacheBinDir = null;
+			S.cacheEvents.clear();
 			S.upDone = 0;
 			S.upTotal = 0;
 			S.startMs = System.currentTimeMillis();
@@ -268,6 +277,10 @@ final class GitHubBuild {
 					});
 					synchronized (LOCK) {
 						S.notes = r.notes;
+						S.cacheSummary = r.cacheSummary;
+						S.cacheBinDir = r.cacheBinDir;
+						S.cacheEvents.clear();
+						if (r.cacheEvents != null) S.cacheEvents.addAll(r.cacheEvents);
 					}
 					if (r.success && r.apk != null) succeed(r.apk);
 					else fail(cancel ? "Stopped." : r.message, null);

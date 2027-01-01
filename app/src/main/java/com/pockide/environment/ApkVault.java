@@ -143,6 +143,80 @@ final class ApkVault {
 		}
 	}
 
+	static final String VISIBLE_AAB_FOLDER_LABEL = "Downloads/PocketIDE/AAB";
+
+	static String publishBundleToDownloads(Context ctx, File aab) {
+		if (ctx == null || aab == null || !aab.isFile()) return null;
+		String fileName = aab.getName();
+		String subRel = "PocketIDE/AAB";
+		try {
+			if (Build.VERSION.SDK_INT >= 29) {
+				ContentResolver cr = ctx.getContentResolver();
+				String relPath = Environment.DIRECTORY_DOWNLOADS + "/" + subRel + "/";
+				try (Cursor c = cr.query(
+						MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+						new String[]{MediaStore.MediaColumns._ID},
+						MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+						new String[]{fileName, relPath},
+						null)) {
+					while (c != null && c.moveToNext()) {
+						Uri old = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, String.valueOf(c.getLong(0)));
+						cr.delete(old, null, null);
+					}
+				} catch (Throwable ignored) {}
+
+				ContentValues cv = new ContentValues();
+				cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+				cv.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
+				cv.put(MediaStore.MediaColumns.RELATIVE_PATH, relPath);
+				cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
+				Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+				if (uri != null) {
+					try (InputStream in = new FileInputStream(aab);
+						 java.io.OutputStream out = cr.openOutputStream(uri)) {
+						if (out == null) return null;
+						byte[] buf = new byte[16 * 1024];
+						int n;
+						while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+					}
+					ContentValues done = new ContentValues();
+					done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+					cr.update(uri, done, null, null);
+					return VISIBLE_AAB_FOLDER_LABEL + "/" + fileName;
+				}
+			} else {
+				File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+				File pubDir = new File(dl, subRel);
+				if (!pubDir.exists()) pubDir.mkdirs();
+				File outFile = new File(pubDir, fileName);
+				try (InputStream in = new FileInputStream(aab);
+					 FileOutputStream out = new FileOutputStream(outFile)) {
+					byte[] buf = new byte[16 * 1024];
+					int n;
+					while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+				}
+				return VISIBLE_AAB_FOLDER_LABEL + "/" + fileName;
+			}
+		} catch (Throwable ignored) {}
+		return null;
+	}
+
+	static void shareBundle(Activity act, File aab) {
+		if (act == null || aab == null || !aab.isFile()) return;
+		try {
+			Uri uri = apkUri(act, aab);
+			Intent share = new Intent(Intent.ACTION_SEND);
+			share.setType("application/octet-stream");
+			share.putExtra(Intent.EXTRA_STREAM, uri);
+			if (Build.VERSION.SDK_INT >= 24) {
+				share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+			}
+			act.startActivity(Intent.createChooser(share, "Share " + aab.getName()));
+		} catch (Throwable t) {
+			Toast.makeText(act, "Saved at " + aab.getAbsolutePath(), Toast.LENGTH_SHORT).show();
+		}
+	}
+
 	static List<File> listApks(Context ctx) {
 		ArrayList<File> out = new ArrayList<File>();
 		File vault = dir(ctx);

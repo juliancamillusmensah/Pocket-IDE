@@ -438,7 +438,7 @@ final class HomeUi {
 		r.addView(brand, new LinearLayout.LayoutParams(0, -2, 1f));
 
 		if (mode == 0) {
-			int mcpActive = McpManager.enabledCount(act);
+			int mcpActive = com.pockide.environment.mcp.McpRepository.cachedActiveCount(act) + McpManager.enabledCount(act);
 			LinearLayout mcpPill = row();
 			mcpPill.setGravity(Gravity.CENTER);
 			mcpPill.setMinimumHeight(dp(48));
@@ -464,149 +464,126 @@ final class HomeUi {
 
 	// ---- Home tab (Linear / Zed Obsidian Precision layout)
 
+	private android.view.LayoutInflater m3Inflater() {
+		return android.view.LayoutInflater.from(new android.view.ContextThemeWrapper(act, R.style.Theme_PocketIde_Mcp));
+	}
+
 	private View homeTab() {
-		LinearLayout col = pageColumn();
-		col.addView(topRow(0));
+		View rootView = m3Inflater().inflate(R.layout.home_screen, null, false);
+		LinearLayout pageCol = rootView.findViewById(R.id.home_page_column);
+		int sw = act.getResources().getDisplayMetrics().widthPixels;
+		if (sw > dp(820)) {
+			pageCol.setPadding(Math.max(dp(16), (sw - dp(820)) / 2), dp(10),
+					Math.max(dp(16), (sw - dp(820)) / 2), dp(22));
+		}
 
-		// Clean elevated Hero Card with hairline border and quiet hierarchy
-		LinearLayout hero = column();
-		hero.setPadding(dp(20), dp(20), dp(20), dp(20));
-		GradientDrawable heroBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-				new int[]{VTheme.blend(th.surface, th.fg, 0.03f), th.surface});
-		heroBg.setCornerRadius(rad(20));
-		heroBg.setStroke(Math.max(1, dp(1)), th.border);
-		hero.setBackground(heroBg);
+		FrameLayout topSlot = rootView.findViewById(R.id.home_top_bar_slot);
+		topSlot.addView(topRow(0));
 
-		LinearLayout heroTop = row();
-		LinearLayout heroText = column();
-		TextView tag = text("MOBILE WORKSPACE", 10, th.muted, true);
-		tag.setLetterSpacing(0.12f);
-		heroText.addView(tag);
-		TextView hTitle = text(all.isEmpty() ? "Build your first app" : "Ready to build", 24, th.fg, true);
-		hTitle.setLetterSpacing(-0.02f);
-		heroText.addView(hTitle, lp(-2, -2, dp(6)));
+		com.google.android.material.card.MaterialCardView heroCard = rootView.findViewById(R.id.home_hero_card);
+		heroCard.setCardBackgroundColor(VTheme.blend(th.surface, th.fg, 0.02f));
+		heroCard.setStrokeColor(th.border);
 
-		int mcpOn = McpManager.enabledCount(act);
+		TextView eyebrow = rootView.findViewById(R.id.home_hero_eyebrow);
+		eyebrow.setTextColor(th.accent);
+		TextView hTitle = rootView.findViewById(R.id.home_hero_title);
+		hTitle.setTextColor(th.fg);
+		hTitle.setText(all.isEmpty() ? "Build your first app" : "Ready to build");
+
+		int mcpOn = com.pockide.environment.mcp.McpRepository.cachedActiveCount(act) + McpManager.enabledCount(act);
 		int xp = LearnProgress.xp(act);
-		String metaLine = all.size() + (all.size() == 1 ? " project" : " projects")
+		TextView hSub = rootView.findViewById(R.id.home_hero_subtitle);
+		hSub.setTextColor(th.muted);
+		hSub.setText(all.size() + (all.size() == 1 ? " project" : " projects")
 				+ "  ·  " + (mcpOn > 0 ? mcpOn + " MCP active" : "MCP ready")
-				+ "  ·  " + (xp > 0 ? xp + " XP" : LearnCatalog.totalLessons() + " lessons");
-		TextView hSub = text(metaLine, 12, th.muted, false);
-		heroText.addView(hSub, lp(-2, -2, dp(5)));
-		heroTop.addView(heroText, new LinearLayout.LayoutParams(0, -2, 1f));
+				+ "  ·  " + (xp > 0 ? xp + " XP" : LearnCatalog.totalLessons() + " lessons"));
 
-		LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dp(52), dp(52));
-		elp.leftMargin = dp(12);
-		heroTop.addView(brandLogo(52, 14), elp);
-		hero.addView(heroTop);
+		FrameLayout logoSlot = rootView.findViewById(R.id.home_hero_logo_slot);
+		logoSlot.addView(brandLogo(54, 14), new FrameLayout.LayoutParams(dp(54), dp(54)));
 
-		// Primary & Secondary CTA row: solid Indigo New Project + subtle Graphite Import ZIP
-		LinearLayout ctaRow = row();
-		TextView newBtn = text("+  New Project", 14, th.onAccent, true);
-		newBtn.setGravity(Gravity.CENTER);
-		newBtn.setMinimumHeight(dp(48));
-		newBtn.setPadding(dp(16), dp(10), dp(16), dp(10));
-		newBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape(th.accent, dp(12), 0), null));
+		com.google.android.material.button.MaterialButton newBtn = rootView.findViewById(R.id.home_btn_new_project);
+		newBtn.setBackgroundTintList(ColorStateList.valueOf(th.accent));
+		newBtn.setTextColor(th.onAccent);
 		newBtn.setOnClickListener(v -> host.newProject(Templates.DEFAULT_ANDROID, false));
-		ctaRow.addView(newBtn, new LinearLayout.LayoutParams(0, dp(48), 1f));
 
-		LinearLayout.LayoutParams secLp = new LinearLayout.LayoutParams(0, dp(48), 0.92f);
-		secLp.leftMargin = dp(10);
-		LinearLayout importBtn = row();
-		importBtn.setGravity(Gravity.CENTER);
-		importBtn.setMinimumHeight(dp(48));
-		importBtn.setPadding(dp(14), dp(10), dp(14), dp(10));
-		importBtn.setBackground(ripple(VTheme.blend(th.surface, th.fg, 0.05f), dp(12), th.border));
-		importBtn.addView(icon(Ic.ZIP, 16, th.fg));
-		TextView importLabel = text("Import ZIP", 13, th.fg, true);
-		importLabel.setSingleLine(true);
-		importLabel.setPadding(dp(7), 0, 0, 0);
-		importBtn.addView(importLabel);
-		importBtn.setContentDescription("Import ZIP project");
+		com.google.android.material.button.MaterialButton importBtn = rootView.findViewById(R.id.home_btn_import_zip);
+		importBtn.setTextColor(th.fg);
+		importBtn.setStrokeColor(ColorStateList.valueOf(th.border));
+		importBtn.setBackgroundTintList(ColorStateList.valueOf(VTheme.blend(th.surface, th.fg, 0.05f)));
 		importBtn.setOnClickListener(v -> host.importZip());
-		ctaRow.addView(importBtn, secLp);
 
-		hero.addView(ctaRow, lp(-1, -2, dp(18)));
-		col.addView(hero, lp(-1, -2, dp(16)));
+		TextView dockLabel = rootView.findViewById(R.id.home_quick_actions_label);
+		dockLabel.setTextColor(th.muted);
 
-		// Clean 2x2 Quick Actions Bento Grid (fits cleanly without horizontal clipping)
-		TextView dockLabel = text("QUICK ACTIONS", 10, th.muted, true);
-		dockLabel.setLetterSpacing(0.12f);
-		col.addView(dockLabel, lp(-2, -2, dp(22)));
-
-		LinearLayout row1 = row();
-		row1.addView(gridAction(Ic.PLUG, "MCP Hub", mcpOn > 0 ? mcpOn + " connected" : "Links & JSON", mcpOn > 0 ? th.accent2 : th.accent, v -> host.mcpHub()),
+		LinearLayout row1 = rootView.findViewById(R.id.home_quick_row_1);
+		row1.addView(gridAction(Ic.PLUG, "MCP Manager", mcpOn > 0 ? mcpOn + " active" : "Marketplace & tools", mcpOn > 0 ? th.accent2 : th.accent, v -> host.mcpHub()),
 				new LinearLayout.LayoutParams(0, -2, 1f));
 		LinearLayout.LayoutParams ggap = new LinearLayout.LayoutParams(0, -2, 1f);
 		ggap.leftMargin = dp(10);
-		row1.addView(gridAction(Ic.BRANCH, "Clone Git", "GitHub sync", th.fg, v -> host.cloneGitHub()), ggap);
-		col.addView(row1, lp(-1, -2, dp(10)));
+		row1.addView(gridAction(Ic.CHECK, "UI/UX Audit", "Offline scan", th.accent2, v -> {
+			Intent auditIntent = new Intent(act, com.pockide.environment.mcp.ui.McpManagerActivity.class);
+			auditIntent.putExtra(com.pockide.environment.mcp.ui.McpManagerActivity.EXTRA_LIGHT_THEME, th.light);
+			auditIntent.putExtra(com.pockide.environment.mcp.ui.McpManagerActivity.EXTRA_START_SCREEN,
+					com.pockide.environment.mcp.ui.McpManagerActivity.SCREEN_AUDIT);
+			if (!all.isEmpty()) {
+				auditIntent.putExtra(com.pockide.environment.mcp.ui.McpManagerActivity.EXTRA_PROJECT_DIR, all.get(0).getAbsolutePath());
+			}
+			act.startActivity(auditIntent);
+		}), ggap);
 
-		LinearLayout row2 = row();
-		row2.addView(gridAction(Ic.BOX, "Build Tools", "Kotlin & DEX", th.fg, v -> host.buildTools()),
+		LinearLayout row2 = rootView.findViewById(R.id.home_quick_row_2);
+		row2.addView(gridAction(Ic.BRANCH, "Clone Git", "GitHub sync", th.fg, v -> host.cloneGitHub()),
 				new LinearLayout.LayoutParams(0, -2, 1f));
 		LinearLayout.LayoutParams ggap2 = new LinearLayout.LayoutParams(0, -2, 1f);
 		ggap2.leftMargin = dp(10);
-		row2.addView(gridAction(Ic.SPARK, "Learn Studio", LearnCatalog.totalCompleted(act) + "/" + LearnCatalog.totalLessons() + " done", th.accent, v -> showTab(TAB_LEARN)), ggap2);
-		col.addView(row2, lp(-1, -2, dp(10)));
+		row2.addView(gridAction(Ic.BOX, "Build Tools", "Kotlin & cache", th.fg, v -> host.buildTools()), ggap2);
 
-		// Recent projects header + calm segmented filter chips
-		LinearLayout head = row();
-		TextView wTitle = text("Projects", 18, th.fg, true);
-		wTitle.setLetterSpacing(-0.01f);
-		head.addView(wTitle, new LinearLayout.LayoutParams(0, -2, 1f));
-		if (!all.isEmpty()) {
-			LinearLayout see = row();
-			see.setMinimumHeight(dp(48));
-			see.setPadding(dp(12), dp(6), dp(8), dp(6));
-			see.addView(text("View all", 13, th.muted, true));
-			ImageView ar = icon(Ic.ARROW, 14, th.muted);
-			LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(14), dp(14));
-			alp.leftMargin = dp(4);
-			see.addView(ar, alp);
-			see.setBackground(ripple(0, rad(10), 0));
-			see.setOnClickListener(v -> showTab(TAB_PROJECTS));
-			head.addView(see);
-		}
-		col.addView(head, lp(-1, -2, dp(18)));
+		TextView projHeading = rootView.findViewById(R.id.home_projects_heading);
+		projHeading.setTextColor(th.fg);
+		com.google.android.material.button.MaterialButton viewAll = rootView.findViewById(R.id.home_btn_view_all);
+		viewAll.setTextColor(th.accent);
+		viewAll.setVisibility(all.isEmpty() ? View.GONE : View.VISIBLE);
+		viewAll.setOnClickListener(v -> showTab(TAB_PROJECTS));
 
-		if (!all.isEmpty()) {
-			HorizontalScrollView filterScroll = new HorizontalScrollView(act);
-			filterScroll.setHorizontalScrollBarEnabled(false);
-			LinearLayout filterRow = row();
+		HorizontalScrollView filterScroll = rootView.findViewById(R.id.home_filter_scroll);
+		com.google.android.material.chip.ChipGroup filterChips = rootView.findViewById(R.id.home_filter_chips);
+		if (all.isEmpty()) {
+			filterScroll.setVisibility(View.GONE);
+		} else {
 			final String[] filters = {"All", "Android", "Web", "Code"};
-			final TextView[] fBtns = new TextView[filters.length];
-			for (int i = 0; i < filters.length; i++) {
-				final String fName = filters[i];
+			for (String fName : filters) {
+				com.google.android.material.chip.Chip chip = new com.google.android.material.chip.Chip(
+						new android.view.ContextThemeWrapper(act, R.style.Theme_PocketIde_Mcp));
+				chip.setText(fName);
+				chip.setCheckable(true);
+				chip.setMinHeight(dp(48));
 				boolean on = fName.equals(homeFilter);
-				TextView chip = text(fName, 12, on ? th.fg : th.muted, on);
-				chip.setMinimumHeight(dp(48));
-				chip.setGravity(Gravity.CENTER);
-				chip.setPadding(dp(14), dp(6), dp(14), dp(6));
-				chip.setBackground(ripple(on ? VTheme.blend(th.surface, th.fg, 0.08f) : 0, dp(10), on ? th.border : 0));
+				chip.setChecked(on);
+				styleFilterChip(chip, on);
 				chip.setOnClickListener(v -> {
 					homeFilter = fName;
-					for (int k = 0; k < fBtns.length; k++) {
-						boolean actv = filters[k].equals(homeFilter);
-						fBtns[k].setTextColor(actv ? th.fg : th.muted);
-						fBtns[k].setTypeface(actv ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-						fBtns[k].setBackground(ripple(actv ? VTheme.blend(th.surface, th.fg, 0.08f) : 0, dp(10), actv ? th.border : 0));
+					for (int k = 0; k < filterChips.getChildCount(); k++) {
+						com.google.android.material.chip.Chip c = (com.google.android.material.chip.Chip) filterChips.getChildAt(k);
+						boolean active = filters[k].equals(homeFilter);
+						c.setChecked(active);
+						styleFilterChip(c, active);
 					}
 					fillHomeProjects();
 				});
-				LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-2, -2);
-				flp.rightMargin = dp(4);
-				fBtns[i] = chip;
-				filterRow.addView(chip, flp);
+				filterChips.addView(chip);
 			}
-			filterScroll.addView(filterRow);
-			col.addView(filterScroll, lp(-1, -2, dp(4)));
 		}
 
-		recentListBox = column();
-		col.addView(recentListBox, lp(-1, -2, dp(4)));
+		recentListBox = rootView.findViewById(R.id.home_projects_list);
 		fillHomeProjects();
-		return scroller(col);
+		return rootView;
+	}
+
+	private void styleFilterChip(com.google.android.material.chip.Chip chip, boolean on) {
+		chip.setChipBackgroundColor(ColorStateList.valueOf(on ? alpha(th.accent, 0x2A) : th.surface));
+		chip.setChipStrokeColor(ColorStateList.valueOf(on ? th.accent : th.border));
+		chip.setChipStrokeWidth(dp(1));
+		chip.setTextColor(on ? th.fg : th.muted);
 	}
 
 	private void fillHomeProjects() {
@@ -868,18 +845,19 @@ final class HomeUi {
 	}
 
 	private View emptyState(String title, String sub) {
-		LinearLayout c = column();
-		c.setGravity(Gravity.CENTER_HORIZONTAL);
-		c.setPadding(dp(20), dp(28), dp(20), dp(20));
-		c.setBackground(shape(th.surface, rad(20), th.border));
-		c.addView(icon(Ic.FOLDER_PLUS, 46, th.muted));
-		TextView t = text(title, 16, th.fg, true);
-		t.setPadding(0, dp(10), 0, dp(4));
-		c.addView(t);
-		TextView s = text(sub, 13, th.muted, false);
-		s.setGravity(Gravity.CENTER);
-		c.addView(s);
-		return c;
+		View v = m3Inflater().inflate(R.layout.home_empty_state, null, false);
+		com.google.android.material.card.MaterialCardView card = v.findViewById(R.id.home_empty_card);
+		card.setCardBackgroundColor(th.surface);
+		card.setStrokeColor(th.border);
+		ImageView ic = v.findViewById(R.id.home_empty_icon);
+		ic.setImageDrawable(new Ic(Ic.FOLDER_PLUS, th.muted));
+		TextView t = v.findViewById(R.id.home_empty_title);
+		t.setText(title);
+		t.setTextColor(th.fg);
+		TextView s = v.findViewById(R.id.home_empty_subtitle);
+		s.setText(sub);
+		s.setTextColor(th.muted);
+		return v;
 	}
 
 	private String subText(File f) {
@@ -889,52 +867,46 @@ final class HomeUi {
 
 	private View projectCard(final File f) {
 		String k = kind(f);
-		int dotCol = stackColor(k);
+		int accentCol = stackColor(k);
 
-		LinearLayout card = row();
-		card.setPadding(dp(14), dp(13), dp(8), dp(13));
-		card.setBackground(ripple(th.surface, rad(14), th.border));
+		View v = m3Inflater().inflate(R.layout.home_item_project, null, false);
+		com.google.android.material.card.MaterialCardView card = v.findViewById(R.id.project_card_root);
+		card.setCardBackgroundColor(th.surface);
+		card.setStrokeColor(th.border);
 
-		FrameLayout iconBox = new FrameLayout(act);
-		iconBox.setBackground(shape(VTheme.blend(th.surface, th.fg, 0.05f), dp(10), th.border));
-		iconBox.addView(icon("Web".equals(k) ? Ic.EXTERNAL : Ic.CODE, 18, th.fg),
-				new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
-		card.addView(iconBox, new LinearLayout.LayoutParams(dp(40), dp(40)));
+		View spine = v.findViewById(R.id.project_card_spine);
+		spine.setBackground(shape(accentCol, dp(3), 0));
 
-		LinearLayout mid = column();
-		mid.setPadding(dp(12), 0, dp(6), 0);
-		TextView name = text(f.getName(), 15, th.fg, true);
-		name.setSingleLine(true);
-		name.setEllipsize(TextUtils.TruncateAt.END);
-		mid.addView(name);
+		FrameLayout iconBox = v.findViewById(R.id.project_card_icon_box);
+		iconBox.setBackground(shape(VTheme.blend(th.surface, accentCol, 0.14f), dp(12), alpha(accentCol, 0x33)));
+		ImageView iconIv = v.findViewById(R.id.project_card_icon);
+		iconIv.setImageDrawable(new Ic("Web".equals(k) ? Ic.EXTERNAL : Ic.CODE, accentCol));
 
-		LinearLayout meta = row();
-		View dot = new View(act);
-		dot.setBackground(shape(dotCol, dp(3), 0));
-		meta.addView(dot, new LinearLayout.LayoutParams(dp(6), dp(6)));
-		TextView sub = text(k + "  ·  " + subText(f), 12, th.muted, false);
-		sub.setSingleLine(true);
-		sub.setEllipsize(TextUtils.TruncateAt.END);
-		sub.setPadding(dp(6), 0, 0, 0);
-		subs.put(f.getPath(), sub);
-		meta.addView(sub, new LinearLayout.LayoutParams(0, -2, 1f));
-		mid.addView(meta, lp(-1, -2, dp(3)));
+		TextView name = v.findViewById(R.id.project_card_name);
+		name.setText(f.getName());
+		name.setTextColor(th.fg);
 
-		card.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+		TextView badge = v.findViewById(R.id.project_card_badge);
+		badge.setText(k.toUpperCase(Locale.ROOT));
+		badge.setTextColor(accentCol);
+		badge.setBackground(shape(alpha(accentCol, 0x22), dp(8), 0));
 
-		FrameLayout more = new FrameLayout(act);
-		more.setBackground(ripple(0, dp(24), 0));
-		more.setContentDescription("Project menu");
-		more.addView(icon(Ic.MORE, 18, th.muted), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
-		more.setOnClickListener(v -> host.projectMenu(f));
-		card.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
+		TextView meta = v.findViewById(R.id.project_card_meta);
+		meta.setText(subText(f));
+		meta.setTextColor(th.muted);
+		subs.put(f.getPath(), meta);
 
-		card.setOnClickListener(v -> host.openProject(f));
-		card.setOnLongClickListener(v -> {
+		FrameLayout more = v.findViewById(R.id.project_card_more);
+		ImageView moreIcon = v.findViewById(R.id.project_card_more_icon);
+		moreIcon.setImageDrawable(new Ic(Ic.MORE, th.muted));
+		more.setOnClickListener(view -> host.projectMenu(f));
+
+		card.setOnClickListener(view -> host.openProject(f));
+		card.setOnLongClickListener(view -> {
 			host.projectMenu(f);
 			return true;
 		});
-		return card;
+		return v;
 	}
 
 	// ---- floating capsule bottom bar
@@ -1295,84 +1267,7 @@ final class HomeUi {
 	}
 
 	private void apksSheet() {
-		Sheet s = new Sheet(act, th).title("Built APKs", "Saved visibly in " + ApkVault.VISIBLE_FOLDER_LABEL);
-		final java.util.List<File> apks = ApkVault.listApks(act);
-		if (apks.isEmpty()) {
-			s.add(emptyState("No built APKs yet", "Any APK built on-device is automatically saved in " + ApkVault.VISIBLE_FOLDER_LABEL + " so it shows up in your Files app."), 6);
-		} else {
-			if (apks.size() >= 2) {
-				TextView cmpBtn = text("Compare latest 2 APKs", 12, th.accent, true);
-				cmpBtn.setGravity(Gravity.CENTER);
-				cmpBtn.setMinimumHeight(dp(48));
-				cmpBtn.setBackground(ripple(VTheme.blend(th.surface, th.accent, 0.14f), dp(10), alpha(th.accent, 0x44)));
-				cmpBtn.setOnClickListener(v -> showApkCompare(apks.get(1), apks.get(0)));
-				s.add(cmpBtn, 4);
-			}
-			for (final File apk : apks) {
-				LinearLayout card = column();
-				card.setPadding(dp(14), dp(12), dp(14), dp(10));
-				card.setBackground(shape(th.surface, rad(14), th.border));
-				card.addView(text(apk.getName(), 14, th.fg, true));
-				card.addView(text(BuildToolsPaths.formatBytes(apk.length()) + "  ·  " + ago(apk.lastModified()), 12, th.muted, false), lp(-2, -2, dp(2)));
-
-				LinearLayout actions = row();
-				actions.setPadding(0, dp(8), 0, 0);
-				TextView install = vaultChip("Install", true, v -> ApkVault.installApk(act, apk));
-				TextView save = vaultChip("Save", false, v -> ApkVault.saveToDownloadsWithFeedback(act, apk));
-				TextView share = vaultChip("Share", false, v -> ApkVault.shareApk(act, apk));
-				TextView inspect = vaultChip("Size", false, v -> showApkBreakdown(apk));
-				LinearLayout.LayoutParams a1 = new LinearLayout.LayoutParams(0, dp(48), 1f);
-				a1.rightMargin = dp(5);
-				LinearLayout.LayoutParams a2 = new LinearLayout.LayoutParams(0, dp(48), 1f);
-				a2.rightMargin = dp(5);
-				LinearLayout.LayoutParams a3 = new LinearLayout.LayoutParams(0, dp(48), 1f);
-				a3.rightMargin = dp(5);
-				LinearLayout.LayoutParams a4 = new LinearLayout.LayoutParams(0, dp(48), 1f);
-				actions.addView(install, a1);
-				actions.addView(save, a2);
-				actions.addView(share, a3);
-				actions.addView(inspect, a4);
-				card.addView(actions);
-				s.add(card, 6);
-			}
-		}
-		final String lastLog = ApkVault.readLastBuildLog(act);
-		if (lastLog != null && !lastLog.trim().isEmpty()) {
-			s.action(Ic.HISTORY, "View Last Build Diagnostics", "Inspect saved Kotlin/build crash log", false,
-					() -> host.info("Last Build Diagnostics", lastLog));
-		}
-		s.done("Close").show();
-	}
-
-	private TextView vaultChip(String label, boolean primary, View.OnClickListener l) {
-		TextView t = text(label, 12, primary ? th.onAccent : th.fg, true);
-		t.setGravity(Gravity.CENTER);
-		t.setBackground(ripple(primary ? th.accent : th.bg, dp(10), primary ? 0 : th.border));
-		t.setOnClickListener(l);
-		return t;
-	}
-
-	private void showApkBreakdown(File apk) {
-		ApkVault.SizeBreakdown b = ApkVault.inspectBreakdown(apk);
-		StringBuilder sb = new StringBuilder();
-		sb.append("Total size: ").append(BuildToolsPaths.formatBytes(b.totalBytes)).append(" (").append(b.entryCount).append(" entries)\n\n");
-		sb.append("DEX code: ").append(BuildToolsPaths.formatBytes(b.dexBytes)).append(" (").append(b.formatPercent(b.dexBytes)).append(")\n");
-		sb.append("Resources: ").append(BuildToolsPaths.formatBytes(b.resBytes)).append(" (").append(b.formatPercent(b.resBytes)).append(")\n");
-		sb.append("Native libs: ").append(BuildToolsPaths.formatBytes(b.nativeBytes)).append(" (").append(b.formatPercent(b.nativeBytes)).append(")\n");
-		sb.append("Assets: ").append(BuildToolsPaths.formatBytes(b.assetsBytes)).append(" (").append(b.formatPercent(b.assetsBytes)).append(")\n");
-		sb.append("Other / META-INF: ").append(BuildToolsPaths.formatBytes(b.otherBytes)).append(" (").append(b.formatPercent(b.otherBytes)).append(")");
-		host.info(apk.getName(), sb.toString());
-	}
-
-	private void showApkCompare(File older, File newer) {
-		ApkVault.ApkDiff d = ApkVault.compare(older, newer);
-		String msg = "Older: " + d.olderName + "\nNewer: " + d.newerName + "\n\n"
-				+ "Total delta: " + ApkVault.ApkDiff.formatDelta(d.totalDelta) + "\n"
-				+ "DEX code: " + ApkVault.ApkDiff.formatDelta(d.dexDelta) + "\n"
-				+ "Resources: " + ApkVault.ApkDiff.formatDelta(d.resDelta) + "\n"
-				+ "Native libs: " + ApkVault.ApkDiff.formatDelta(d.nativeDelta) + "\n"
-				+ "Assets: " + ApkVault.ApkDiff.formatDelta(d.assetsDelta);
-		host.info("APK Comparison", msg);
+		ApkVaultUi.show(act, th, null, host::info);
 	}
 
 	private View illustration() {

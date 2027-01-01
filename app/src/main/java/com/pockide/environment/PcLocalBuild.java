@@ -128,7 +128,9 @@ final class PcLocalBuild {
             try (InputStream in = new FileInputStream(r.apk)) { PcFs.copy(in, out); }
             File saved = ApkVault.saveBuiltApk(ctx, out);
             ApkVault.clearLastBuildLog(ctx);
-            return PcResult.ok(saved, System.currentTimeMillis() - t0).withNotes(r.notes);
+            return PcResult.ok(saved, System.currentTimeMillis() - t0)
+                    .withNotes(r.notes)
+                    .withCacheStats(r.cacheSummary, r.cacheBinDir, r.cacheEvents);
         } catch (Throwable t) {
             String msg = "Unexpected error: " + t;
             ApkVault.saveBuildLog(ctx, msg);

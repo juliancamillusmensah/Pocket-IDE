@@ -30,6 +30,23 @@
             android:name=".DebugActivity"
             android:screenOrientation="unspecified"
             android:theme="@style/AppTheme.DebugActivity" />
+        <activity
+            android:name=".mcp.ui.McpManagerActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
+            android:exported="true"
+            android:label="MCP Manager"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.PocketIde.Mcp">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="mcp-oauth"
+                    android:path="/callback"
+                    android:scheme="pocketide" />
+            </intent-filter>
+        </activity>
 
         <provider
             android:name="androidx.startup.InitializationProvider"

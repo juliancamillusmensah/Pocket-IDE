@@ -33,6 +33,10 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.Chip;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -42,21 +46,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Interactive Pocket IDE Learn Hub studio:
+ * Material 3 XML Interactive Pocket IDE Learn Hub studio:
  * - Animated XP, Level, Streak & tappable Achievement Badges header
  * - Per-track progress bars & visual Quiz / Challenge completion chips
- * - 4-tab interactive Lesson Studio:
- *   1. Learn: step-by-step concept walkthrough cards + syntax-highlighted code
- *   2. Play: editable live playground (WebView + console capture for HTML/CSS/JS,
- *      native Compose AST preview, Android XML preview, stdout preview for Kotlin/Java/Python)
- *   3. Quiz: color-coded A/B/C/D cards with green/red animations, explanation & retry
- *   4. Build: coding challenge with live token checklist chips, hint toggle & +40 XP banner
+ * - 4-tab interactive Lesson Studio (Learn, Play, Quiz, Build)
  * - Persisted interactive Guided Walkthrough step checklists
  */
 final class LearnSheetUi {
 	interface Host {
 		void openLessonInEditor(LearnCatalog.Track track, LearnCatalog.Lesson lesson);
-
 		void openTemplate(int templateIndex);
 	}
 
@@ -67,6 +65,7 @@ final class LearnSheetUi {
 			"(?:val|var|let|const|String|int|double|boolean)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?::\\s*[A-Za-z0-9_<>?]+)?\\s*=\\s*([^;\\n]+)");
 
 	private final Activity act;
+	private final Context m3Ctx;
 	private final VTheme th;
 	private final Host host;
 	private String activeTrackId = LearnCatalog.TRACKS[0].id;
@@ -80,12 +79,13 @@ final class LearnSheetUi {
 
 	LearnSheetUi(Activity act, VTheme th, Host host) {
 		this.act = act;
+		this.m3Ctx = M3Ui.themedContext(act);
 		this.th = th;
 		this.host = host;
 	}
 
 	private int dp(int v) {
-		return (int) (v * act.getResources().getDisplayMetrics().density + 0.5f);
+		return M3Ui.dp(act, v);
 	}
 
 	private float rad(int dp) {
@@ -93,7 +93,7 @@ final class LearnSheetUi {
 	}
 
 	private static int alpha(int color, int a) {
-		return (a << 24) | (color & 0x00FFFFFF);
+		return M3Ui.alpha(color, a);
 	}
 
 	private GradientDrawable shape(int fill, float radiusPx, int stroke) {
@@ -119,7 +119,7 @@ final class LearnSheetUi {
 	}
 
 	private TextView text(String t, int sp, int color, boolean bold) {
-		TextView v = new TextView(act);
+		TextView v = new TextView(m3Ctx);
 		v.setText(t);
 		v.setTextSize(sp);
 		v.setTextColor(color);
@@ -128,13 +128,13 @@ final class LearnSheetUi {
 	}
 
 	private LinearLayout col() {
-		LinearLayout l = new LinearLayout(act);
+		LinearLayout l = new LinearLayout(m3Ctx);
 		l.setOrientation(LinearLayout.VERTICAL);
 		return l;
 	}
 
 	private LinearLayout row() {
-		LinearLayout l = new LinearLayout(act);
+		LinearLayout l = new LinearLayout(m3Ctx);
 		l.setGravity(Gravity.CENTER_VERTICAL);
 		return l;
 	}
@@ -152,107 +152,82 @@ final class LearnSheetUi {
 	}
 
 	View build(View topRowView) {
-		LinearLayout page = col();
-		page.setPadding(dp(16), dp(10), dp(16), dp(36));
-		if (topRowView != null) page.addView(topRowView);
+		View root = M3Ui.inflate(act, R.layout.sheet_learn_m3, null, false);
+		LinearLayout topSlot = root.findViewById(R.id.learn_top_slot);
+		if (topRowView != null) topSlot.addView(topRowView);
 
-		LinearLayout titleRow = row();
-		LinearLayout titleCol = col();
-		titleCol.addView(text("Learn Studio", 26, th.fg, true));
-		titleCol.addView(text("Interactive lessons, live playground, quizzes & challenges.", 13, th.muted, false), lp(-2, -2, dp(2)));
-		titleRow.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
+		TextView title = root.findViewById(R.id.learn_title);
+		TextView sub = root.findViewById(R.id.learn_subtitle);
+		levelBadge = root.findViewById(R.id.learn_level_badge);
+		MaterialCardView heroCard = root.findViewById(R.id.learn_hero_card);
+		LinearLayout heroInner = root.findViewById(R.id.learn_hero_inner);
+		TextView journeyLbl = root.findViewById(R.id.learn_journey_lbl);
+		progressSummary = root.findViewById(R.id.learn_progress_summary);
+		overallBar = root.findViewById(R.id.learn_overall_bar);
+		statsLine = root.findViewById(R.id.learn_stats_line);
+		badgeRow = root.findViewById(R.id.learn_badge_row);
+		LinearLayout chipRow = root.findViewById(R.id.learn_track_chips);
+		contentBox = root.findViewById(R.id.learn_content_box);
+		TextView walkTitle = root.findViewById(R.id.learn_walk_title);
+		TextView walkSub = root.findViewById(R.id.learn_walk_sub);
+		walkthroughBox = root.findViewById(R.id.learn_walkthrough_box);
 
-		levelBadge = text("Lv 1", 12, th.onAccent, true);
-		levelBadge.setPadding(dp(12), dp(6), dp(12), dp(6));
+		title.setTextColor(th.fg);
+		sub.setTextColor(th.muted);
+		levelBadge.setTextColor(th.onAccent);
 		levelBadge.setBackground(accentGrad(rad(14)));
-		titleRow.addView(levelBadge);
-		page.addView(titleRow, lp(-1, -2, dp(14)));
 
-		// Hero progress + Streak + XP + Badges card
-		LinearLayout hero = col();
-		hero.setPadding(dp(16), dp(14), dp(16), dp(14));
+		M3Ui.styleCard(m3Ctx, heroCard, th, 22, false);
+		heroCard.setStrokeColor(alpha(th.accent, 0x55));
 		GradientDrawable hBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
 				new int[]{VTheme.blend(th.surface, th.accent, 0.20f), VTheme.blend(th.surface, th.accent2 != 0 ? th.accent2 : th.accent, 0.12f), th.surface});
-		hBg.setCornerRadius(rad(22));
-		hBg.setStroke(Math.max(1, dp(1)), alpha(th.accent, 0x55));
-		hero.setBackground(hBg);
+		heroInner.setBackground(hBg);
 
-		LinearLayout hTop = row();
-		hTop.addView(text("YOUR JOURNEY", 11, th.accent, true), new LinearLayout.LayoutParams(0, -2, 1f));
-		progressSummary = text("", 12, th.fg, true);
-		hTop.addView(progressSummary);
-		hero.addView(hTop);
-
-		overallBar = new ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
+		journeyLbl.setTextColor(th.accent);
+		progressSummary.setTextColor(th.fg);
 		overallBar.setMax(Math.max(1, LearnCatalog.totalLessons()));
 		overallBar.setProgressTintList(ColorStateList.valueOf(th.accent));
 		overallBar.setProgressBackgroundTintList(ColorStateList.valueOf(alpha(th.fg, 0x1E)));
-		hero.addView(overallBar, lp(-1, dp(8), dp(10)));
+		statsLine.setTextColor(th.muted);
+		walkTitle.setTextColor(th.fg);
+		walkSub.setTextColor(th.muted);
 
-		statsLine = text("", 12, th.muted, false);
-		hero.addView(statsLine, lp(-1, -2, dp(8)));
-
-		HorizontalScrollView bhsv = new HorizontalScrollView(act);
-		bhsv.setHorizontalScrollBarEnabled(false);
-		badgeRow = row();
-		bhsv.addView(badgeRow);
-		hero.addView(bhsv, lp(-1, -2, dp(10)));
-		page.addView(hero, lp(-1, -2, dp(14)));
-
-		// Horizontal language selector chips
-		HorizontalScrollView hsv = new HorizontalScrollView(act);
-		hsv.setHorizontalScrollBarEnabled(false);
-		final LinearLayout chipRow = row();
-		final TextView[] chips = new TextView[LearnCatalog.TRACKS.length];
+		final Chip[] chips = new Chip[LearnCatalog.TRACKS.length];
 		for (int i = 0; i < LearnCatalog.TRACKS.length; i++) {
 			final LearnCatalog.Track tr = LearnCatalog.TRACKS[i];
 			final int idx = i;
 			boolean on = tr.id.equals(activeTrackId);
 			int tDone = LearnCatalog.completedCount(act, tr);
-			TextView chip = text(tr.name + " · " + tDone + "/" + tr.lessons.length, 12, on ? tr.accentColor : th.muted, on);
-			chip.setMinHeight(dp(48));
-			chip.setGravity(Gravity.CENTER);
-			chip.setPadding(dp(15), dp(8), dp(15), dp(8));
-			chip.setBackground(ripple(on ? alpha(tr.accentColor, 0x26) : th.surface, rad(18),
-					on ? tr.accentColor : th.border));
-			chip.setOnClickListener(v -> {
+			Chip chip = M3Ui.makeChip(act, th, tr.name + " · " + tDone + "/" + tr.lessons.length, on, v -> {
 				activeTrackId = tr.id;
 				for (int k = 0; k < chips.length; k++) {
 					LearnCatalog.Track tk = LearnCatalog.TRACKS[k];
 					boolean sel = tk.id.equals(activeTrackId);
 					chips[k].setText(tk.name + " · " + LearnCatalog.completedCount(act, tk) + "/" + tk.lessons.length);
-					chips[k].setTextColor(sel ? tk.accentColor : th.muted);
-					chips[k].setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-					chips[k].setBackground(ripple(sel ? alpha(tk.accentColor, 0x26) : th.surface, rad(18),
-							sel ? tk.accentColor : th.border));
+					styleTrackChip(chips[k], tk, sel);
 				}
 				renderTrack();
 			});
+			styleTrackChip(chip, tr, on);
 			LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, dp(48));
 			clp.rightMargin = dp(8);
 			chips[idx] = chip;
 			chipRow.addView(chip, clp);
 		}
-		hsv.addView(chipRow);
-		page.addView(hsv, lp(-1, -2, dp(14)));
-
-		contentBox = col();
-		page.addView(contentBox, lp(-1, -2, dp(6)));
-
-		// Guided Mini-App Walkthroughs
-		page.addView(text("Guided Walkthroughs", 19, th.fg, true), lp(-2, -2, dp(22)));
-		page.addView(text("Check off each step as you build real Pocket IDE templates.", 12, th.muted, false), lp(-2, -2, dp(2)));
-		walkthroughBox = col();
-		page.addView(walkthroughBox, lp(-1, -2, dp(6)));
 
 		refreshProgress();
 		renderTrack();
 		renderWalkthroughs();
+		return root;
+	}
 
-		android.widget.ScrollView sv = new android.widget.ScrollView(act);
-		sv.setVerticalScrollBarEnabled(false);
-		sv.addView(page);
-		return sv;
+	private void styleTrackChip(Chip chip, LearnCatalog.Track tr, boolean sel) {
+		chip.setChecked(sel);
+		chip.setChipBackgroundColor(ColorStateList.valueOf(sel ? alpha(tr.accentColor, 0x26) : th.surface));
+		chip.setTextColor(sel ? tr.accentColor : th.muted);
+		chip.setChipStrokeWidth(Math.max(1f, dp(1)));
+		chip.setChipStrokeColor(ColorStateList.valueOf(sel ? tr.accentColor : th.border));
+		chip.setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
 	}
 
 	private void refreshProgress() {
@@ -281,9 +256,9 @@ final class LearnSheetUi {
 			badgeRow.removeAllViews();
 			for (final LearnProgress.Badge b : LearnProgress.badges(act)) {
 				TextView pill = text(b.icon + " " + b.title, 11, b.unlocked ? th.accent : th.muted, b.unlocked);
-				pill.setMinHeight(dp(36));
+				pill.setMinHeight(dp(48));
 				pill.setGravity(Gravity.CENTER);
-				pill.setPadding(dp(10), dp(5), dp(10), dp(5));
+				pill.setPadding(dp(12), dp(6), dp(12), dp(6));
 				pill.setBackground(ripple(b.unlocked ? alpha(th.accent, 0x24) : alpha(th.fg, 0x0C), rad(12),
 						b.unlocked ? alpha(th.accent, 0x88) : th.border));
 				pill.setOnClickListener(v -> Toast.makeText(act,
@@ -301,12 +276,15 @@ final class LearnSheetUi {
 		for (final LearnExtras.Walkthrough wt : LearnExtras.WALKTHROUGHS) {
 			int wtDone = LearnProgress.walkthroughDoneCount(act, wt);
 			boolean complete = wtDone >= wt.steps.length;
+			MaterialCardView cardView = new MaterialCardView(m3Ctx);
+			M3Ui.styleCard(m3Ctx, cardView, th, 16, false);
+			if (complete) cardView.setStrokeColor(alpha(GREEN, 0x99));
+
 			LinearLayout wc = col();
 			wc.setPadding(dp(14), dp(12), dp(14), dp(12));
-			wc.setBackground(ripple(th.surface, rad(16), complete ? alpha(GREEN, 0x99) : th.border));
 
 			LinearLayout top = row();
-			FrameLayout ic = new FrameLayout(act);
+			FrameLayout ic = new FrameLayout(m3Ctx);
 			ic.setBackground(shape(complete ? alpha(GREEN, 0x28) : alpha(th.accent, 0x22), rad(12), 0));
 			ic.addView(text(complete ? "✓" : "▶", 13, complete ? GREEN : th.accent, true),
 					new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
@@ -319,15 +297,16 @@ final class LearnSheetUi {
 			top.addView(text(wtDone + "/" + wt.steps.length, 12, complete ? GREEN : th.accent, true));
 			wc.addView(top);
 
-			ProgressBar pb = new ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
+			ProgressBar pb = new ProgressBar(m3Ctx, null, android.R.attr.progressBarStyleHorizontal);
 			pb.setMax(Math.max(1, wt.steps.length));
 			pb.setProgress(wtDone);
 			pb.setProgressTintList(ColorStateList.valueOf(complete ? GREEN : th.accent));
 			pb.setProgressBackgroundTintList(ColorStateList.valueOf(alpha(th.fg, 0x1A)));
 			wc.addView(pb, lp(-1, dp(5), dp(10)));
 
-			wc.setOnClickListener(v -> openWalkthroughSheet(wt));
-			walkthroughBox.addView(wc, lp(-1, -2, dp(8)));
+			cardView.addView(wc);
+			cardView.setOnClickListener(v -> openWalkthroughSheet(wt));
+			walkthroughBox.addView(cardView, lp(-1, -2, dp(8)));
 		}
 	}
 
@@ -337,11 +316,15 @@ final class LearnSheetUi {
 		final LearnCatalog.Track tr = LearnCatalog.findTrack(activeTrackId);
 		int doneCount = LearnCatalog.completedCount(act, tr);
 
+		MaterialCardView hdrCard = new MaterialCardView(m3Ctx);
+		M3Ui.styleCard(m3Ctx, hdrCard, th, 18, false);
+		hdrCard.setCardBackgroundColor(alpha(tr.accentColor, 0x16));
+		hdrCard.setStrokeColor(alpha(tr.accentColor, 0x55));
+
 		LinearLayout hdr = col();
 		hdr.setPadding(dp(14), dp(12), dp(14), dp(12));
-		hdr.setBackground(shape(alpha(tr.accentColor, 0x16), rad(18), alpha(tr.accentColor, 0x55)));
 		LinearLayout hTop = row();
-		FrameLayout badge = new FrameLayout(act);
+		FrameLayout badge = new FrameLayout(m3Ctx);
 		badge.setBackground(shape(alpha(tr.accentColor, 0x33), rad(12), 0));
 		badge.addView(text(tr.badge, 14, tr.accentColor, true), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 		hTop.addView(badge, new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -353,13 +336,14 @@ final class LearnSheetUi {
 		hTop.addView(text(doneCount + "/" + tr.lessons.length, 13, tr.accentColor, true));
 		hdr.addView(hTop);
 
-		ProgressBar tb = new ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
+		ProgressBar tb = new ProgressBar(m3Ctx, null, android.R.attr.progressBarStyleHorizontal);
 		tb.setMax(Math.max(1, tr.lessons.length));
 		tb.setProgress(doneCount);
 		tb.setProgressTintList(ColorStateList.valueOf(tr.accentColor));
 		tb.setProgressBackgroundTintList(ColorStateList.valueOf(alpha(th.fg, 0x1A)));
 		hdr.addView(tb, lp(-1, dp(6), dp(10)));
-		contentBox.addView(hdr, lp(-1, -2, dp(6)));
+		hdrCard.addView(hdr);
+		contentBox.addView(hdrCard, lp(-1, -2, dp(6)));
 
 		for (int i = 0; i < tr.lessons.length; i++) {
 			View card = lessonCard(tr, tr.lessons[i], i + 1);
@@ -373,12 +357,15 @@ final class LearnSheetUi {
 		final boolean qDone = LearnProgress.isQuizPassed(act, l.id);
 		final boolean cDone = LearnProgress.isChallengePassed(act, l.id);
 
+		MaterialCardView cardView = new MaterialCardView(m3Ctx);
+		M3Ui.styleCard(m3Ctx, cardView, th, 18, false);
+		if (done) cardView.setStrokeColor(alpha(GREEN, 0x99));
+
 		LinearLayout card = col();
 		card.setPadding(dp(14), dp(14), dp(14), dp(12));
-		card.setBackground(ripple(th.surface, rad(18), done ? alpha(GREEN, 0x99) : th.border));
 
 		LinearLayout main = row();
-		FrameLayout circle = new FrameLayout(act);
+		FrameLayout circle = new FrameLayout(m3Ctx);
 		circle.setBackground(shape(done ? GREEN : alpha(tr.accentColor, 0x22), dp(19), 0));
 		circle.addView(text(done ? "✓" : String.valueOf(num), 14, done ? 0xFF071019 : tr.accentColor, true),
 				new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
@@ -410,8 +397,9 @@ final class LearnSheetUi {
 		pills.addView(miniPill(cDone ? "✓ Build" : "○ Build", cDone ? GREEN : th.muted, cDone));
 		card.addView(pills);
 
-		card.setOnClickListener(v -> openLessonSheet(tr, l));
-		return card;
+		cardView.addView(card);
+		cardView.setOnClickListener(v -> openLessonSheet(tr, l));
+		return cardView;
 	}
 
 	private TextView miniPill(String label, int color, boolean active) {
@@ -427,17 +415,19 @@ final class LearnSheetUi {
 	private void openWalkthroughSheet(final LearnExtras.Walkthrough wt) {
 		final Sheet s = new Sheet(act, th).title(wt.title, wt.subtitle);
 		final TextView countTv = text("", 12, th.accent, true);
-		final ProgressBar bar = new ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
+		final ProgressBar bar = new ProgressBar(m3Ctx, null, android.R.attr.progressBarStyleHorizontal);
 		bar.setMax(Math.max(1, wt.steps.length));
 		bar.setProgressTintList(ColorStateList.valueOf(GREEN));
 		bar.setProgressBackgroundTintList(ColorStateList.valueOf(alpha(th.fg, 0x1A)));
 
+		MaterialCardView progCard = new MaterialCardView(m3Ctx);
+		M3Ui.styleCard(m3Ctx, progCard, th, 14, false);
 		LinearLayout prog = col();
 		prog.setPadding(dp(14), dp(12), dp(14), dp(12));
-		prog.setBackground(shape(th.surface, rad(14), th.border));
 		prog.addView(countTv);
 		prog.addView(bar, lp(-1, dp(7), dp(8)));
-		s.add(prog, 4);
+		progCard.addView(prog);
+		s.add(progCard, 4);
 
 		final Runnable syncBar = () -> {
 			int d = LearnProgress.walkthroughDoneCount(act, wt);
@@ -450,20 +440,24 @@ final class LearnSheetUi {
 
 		for (int i = 0; i < wt.steps.length; i++) {
 			final int idx = i;
+			final MaterialCardView rowCard = new MaterialCardView(m3Ctx);
+			M3Ui.styleCard(m3Ctx, rowCard, th, 14, false);
 			final LinearLayout r = row();
 			r.setMinimumHeight(dp(48));
 			r.setPadding(dp(12), dp(10), dp(12), dp(10));
-			final FrameLayout n = new FrameLayout(act);
+			final FrameLayout n = new FrameLayout(m3Ctx);
 			final TextView nt = text("", 12, th.accent, true);
 			n.addView(nt, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 			r.addView(n, new LinearLayout.LayoutParams(dp(30), dp(30)));
 			final TextView t = text(wt.steps[i], 13, th.fg, false);
 			t.setPadding(dp(10), 0, 0, 0);
 			r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+			rowCard.addView(r);
 
 			final Runnable paint = () -> {
 				boolean ok = LearnProgress.isWalkthroughStepDone(act, wt.id, idx);
-				r.setBackground(ripple(ok ? alpha(GREEN, 0x16) : th.surface, rad(14), ok ? alpha(GREEN, 0x88) : th.border));
+				rowCard.setCardBackgroundColor(ok ? alpha(GREEN, 0x16) : th.surface);
+				rowCard.setStrokeColor(ok ? alpha(GREEN, 0x88) : th.border);
 				n.setBackground(shape(ok ? GREEN : alpha(th.accent, 0x24), dp(15), 0));
 				nt.setText(ok ? "✓" : String.valueOf(idx + 1));
 				nt.setTextColor(ok ? 0xFF071019 : th.accent);
@@ -472,13 +466,13 @@ final class LearnSheetUi {
 				else t.setPaintFlags(t.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG);
 			};
 			paint.run();
-			r.setOnClickListener(v -> {
+			rowCard.setOnClickListener(v -> {
 				boolean next = !LearnProgress.isWalkthroughStepDone(act, wt.id, idx);
 				LearnProgress.setWalkthroughStepDone(act, wt.id, idx, next);
 				paint.run();
 				syncBar.run();
 			});
-			s.add(r, 6);
+			s.add(rowCard, 6);
 		}
 		s.action(Ic.PLUS, "Start This Template", "Create project & follow the steps live", false,
 				() -> host.openTemplate(wt.templateIndex));
@@ -490,21 +484,17 @@ final class LearnSheetUi {
 		final LearnExtras.Quiz quiz = LearnExtras.quizFor(l);
 		final LearnExtras.Challenge ch = LearnExtras.challengeFor(l);
 
-		// Segmented interactive tabs
 		final String[] tabLabels = {"Learn", "Play", "Quiz", "Build"};
 		final TextView[] tabBtns = new TextView[tabLabels.length];
 		final LinearLayout tabBar = row();
 		tabBar.setPadding(dp(4), dp(4), dp(4), dp(4));
 		tabBar.setBackground(shape(th.bg, rad(16), th.border));
 
-		final FrameLayout stage = new FrameLayout(act);
-		final int[] currentTab = {0};
-
+		final FrameLayout stage = new FrameLayout(m3Ctx);
 		final Runnable[] renderers = new Runnable[4];
 		final int[] activeColor = {tr.accentColor};
 
 		final java.util.function.IntConsumer selectTab = idx -> {
-			currentTab[0] = idx;
 			for (int k = 0; k < tabBtns.length; k++) {
 				boolean sel = k == idx;
 				tabBtns[k].setTextColor(sel ? th.onAccent : th.muted);
@@ -532,9 +522,12 @@ final class LearnSheetUi {
 			LinearLayout box = col();
 			String[] steps = splitConcepts(l.body);
 			final int[] stepIdx = {0};
+			MaterialCardView stepCardView = new MaterialCardView(m3Ctx);
+			M3Ui.styleCard(m3Ctx, stepCardView, th, 16, false);
+			stepCardView.setStrokeColor(alpha(tr.accentColor, 0x55));
+
 			LinearLayout stepCard = col();
 			stepCard.setPadding(dp(14), dp(14), dp(14), dp(14));
-			stepCard.setBackground(shape(th.surface, rad(16), alpha(tr.accentColor, 0x55)));
 
 			LinearLayout stTop = row();
 			final TextView stCount = text("STEP 1 / " + steps.length, 10, tr.accentColor, true);
@@ -552,7 +545,7 @@ final class LearnSheetUi {
 				stBody.setText(steps[stepIdx[0]]);
 				dotsRow.removeAllViews();
 				for (int i = 0; i < steps.length; i++) {
-					View dot = new View(act);
+					View dot = new View(m3Ctx);
 					dot.setBackground(shape(i == stepIdx[0] ? tr.accentColor : alpha(th.fg, 0x28), dp(4), 0));
 					LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(i == stepIdx[0] ? 16 : 6), dp(6));
 					dlp.leftMargin = dp(4);
@@ -564,20 +557,23 @@ final class LearnSheetUi {
 
 			if (steps.length > 1) {
 				LinearLayout nav = row();
-				TextView prev = text("← Prev", 12, th.fg, true);
-				prev.setMinHeight(dp(44));
-				prev.setGravity(Gravity.CENTER);
-				prev.setBackground(ripple(th.bg, rad(12), th.border));
+				MaterialButton prev = new MaterialButton(m3Ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+				prev.setText("← Prev");
+				prev.setMinimumHeight(dp(48));
+				prev.setMinHeight(dp(48));
+				M3Ui.styleOutlinedButton(prev, th);
 				prev.setOnClickListener(v -> {
 					if (stepIdx[0] > 0) {
 						stepIdx[0]--;
 						syncStep.run();
 					}
 				});
-				TextView next = text("Next →", 12, th.onAccent, true);
-				next.setMinHeight(dp(44));
-				next.setGravity(Gravity.CENTER);
-				next.setBackground(ripple(tr.accentColor, rad(12), 0));
+
+				MaterialButton next = new MaterialButton(m3Ctx);
+				next.setText("Next →");
+				next.setMinimumHeight(dp(48));
+				next.setMinHeight(dp(48));
+				M3Ui.styleFilledButton(next, th);
 				next.setOnClickListener(v -> {
 					if (stepIdx[0] < steps.length - 1) {
 						stepIdx[0]++;
@@ -586,25 +582,30 @@ final class LearnSheetUi {
 						selectTab.accept(1);
 					}
 				});
-				nav.addView(prev, new LinearLayout.LayoutParams(0, dp(44), 1f));
-				LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+				nav.addView(prev, new LinearLayout.LayoutParams(0, -2, 1f));
+				LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, -2, 1f);
 				nlp.leftMargin = dp(8);
 				nav.addView(next, nlp);
 				stepCard.addView(nav, lp(-1, -2, dp(12)));
 			}
-			box.addView(stepCard);
+			stepCardView.addView(stepCard);
+			box.addView(stepCardView);
 
-			// Syntax-highlighted code card
+			MaterialCardView codeCardView = new MaterialCardView(m3Ctx);
+			M3Ui.styleCard(m3Ctx, codeCardView, th, 16, false);
+			codeCardView.setCardBackgroundColor(0xFF0A0F1A);
+			codeCardView.setStrokeColor(alpha(tr.accentColor, 0x55));
+
 			LinearLayout codeCard = col();
 			codeCard.setPadding(dp(14), dp(12), dp(14), dp(12));
-			codeCard.setBackground(shape(0xFF0A0F1A, rad(16), alpha(tr.accentColor, 0x55)));
 			LinearLayout codeHdr = row();
 			codeHdr.addView(text(l.filename, 11, tr.accentColor, true), new LinearLayout.LayoutParams(0, -2, 1f));
-			final TextView copyBtn = text("Copy", 11, th.fg, true);
-			copyBtn.setMinHeight(dp(36));
-			copyBtn.setGravity(Gravity.CENTER);
-			copyBtn.setPadding(dp(12), dp(4), dp(12), dp(4));
-			copyBtn.setBackground(ripple(alpha(th.fg, 0x1A), rad(8), 0));
+			final MaterialButton copyBtn = new MaterialButton(m3Ctx);
+			copyBtn.setText("Copy");
+			copyBtn.setTextSize(11);
+			copyBtn.setMinimumHeight(dp(48));
+			copyBtn.setMinHeight(dp(48));
+			M3Ui.styleTonalButton(copyBtn, th);
 			copyBtn.setOnClickListener(v -> {
 				ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
 				if (cm != null) cm.setPrimaryClip(ClipData.newPlainText(l.title, l.code));
@@ -614,8 +615,8 @@ final class LearnSheetUi {
 			codeHdr.addView(copyBtn);
 			codeCard.addView(codeHdr);
 
-			HorizontalScrollView codeScroll = new HorizontalScrollView(act);
-			TextView codeTv = new TextView(act);
+			HorizontalScrollView codeScroll = new HorizontalScrollView(m3Ctx);
+			TextView codeTv = new TextView(m3Ctx);
 			codeTv.setText(highlightCode(l.filename, l.code.trim()));
 			codeTv.setTypeface(Typeface.MONOSPACE);
 			codeTv.setTextSize(12f);
@@ -624,31 +625,35 @@ final class LearnSheetUi {
 			codeTv.setPadding(0, dp(8), 0, 0);
 			codeScroll.addView(codeTv);
 			codeCard.addView(codeScroll);
-			box.addView(codeCard, lp(-1, -2, dp(10)));
+			codeCardView.addView(codeCard);
+			box.addView(codeCardView, lp(-1, -2, dp(10)));
 
 			LinearLayout cta = row();
 			final boolean isDone = LearnCatalog.isCompleted(act, l.id);
-			final TextView markBtn = text(isDone ? "✓ Completed" : "Mark Complete", 12, isDone ? GREEN : th.fg, true);
+			final MaterialButton markBtn = new MaterialButton(m3Ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+			markBtn.setText(isDone ? "✓ Completed" : "Mark Complete");
+			markBtn.setMinimumHeight(dp(48));
 			markBtn.setMinHeight(dp(48));
-			markBtn.setGravity(Gravity.CENTER);
-			markBtn.setBackground(ripple(isDone ? alpha(GREEN, 0x1E) : th.surface, rad(14), isDone ? GREEN : th.border));
+			M3Ui.styleOutlinedButton(markBtn, th);
+			if (isDone) markBtn.setTextColor(GREEN);
 			markBtn.setOnClickListener(v -> {
 				boolean nowDone = !LearnCatalog.isCompleted(act, l.id);
 				LearnCatalog.setCompleted(act, l.id, nowDone);
 				if (nowDone) LearnProgress.addXp(act, 15);
 				markBtn.setText(nowDone ? "✓ Completed" : "Mark Complete");
 				markBtn.setTextColor(nowDone ? GREEN : th.fg);
-				markBtn.setBackground(ripple(nowDone ? alpha(GREEN, 0x1E) : th.surface, rad(14), nowDone ? GREEN : th.border));
 				refreshProgress();
 				renderTrack();
 			});
-			TextView playJump = text("Try Live ▶", 13, th.onAccent, true);
+
+			MaterialButton playJump = new MaterialButton(m3Ctx);
+			playJump.setText("Try Live ▶");
+			playJump.setMinimumHeight(dp(48));
 			playJump.setMinHeight(dp(48));
-			playJump.setGravity(Gravity.CENTER);
-			playJump.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), accentGrad(rad(14)), null));
+			M3Ui.styleFilledButton(playJump, th);
 			playJump.setOnClickListener(v -> selectTab.accept(1));
-			cta.addView(markBtn, new LinearLayout.LayoutParams(0, dp(48), 1f));
-			LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+			cta.addView(markBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+			LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, -2, 1f);
 			plp.leftMargin = dp(8);
 			cta.addView(playJump, plp);
 			box.addView(cta, lp(-1, -2, dp(12)));
@@ -660,10 +665,9 @@ final class LearnSheetUi {
 		// Tab 1: Interactive Live Playground
 		renderers[1] = () -> {
 			LinearLayout box = col();
-			TextView hint = text("Edit the snippet below and tap Run Live to see instant output.", 12, th.muted, false);
-			box.addView(hint);
+			box.addView(text("Edit the snippet below and tap Run Live to see instant output.", 12, th.muted, false));
 
-			final EditText editor = new EditText(act);
+			final EditText editor = new EditText(m3Ctx);
 			editor.setText(l.code.trim());
 			editor.setTypeface(Typeface.MONOSPACE);
 			editor.setTextSize(12f);
@@ -676,27 +680,30 @@ final class LearnSheetUi {
 			box.addView(editor, lp(-1, -2, dp(8)));
 
 			LinearLayout controls = row();
-			TextView resetBtn = text("Reset", 12, th.fg, true);
+			MaterialButton resetBtn = new MaterialButton(m3Ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+			resetBtn.setText("Reset");
+			resetBtn.setMinimumHeight(dp(48));
 			resetBtn.setMinHeight(dp(48));
-			resetBtn.setGravity(Gravity.CENTER);
-			resetBtn.setPadding(dp(16), 0, dp(16), 0);
-			resetBtn.setBackground(ripple(th.surface, rad(14), th.border));
+			M3Ui.styleOutlinedButton(resetBtn, th);
 			resetBtn.setOnClickListener(v -> editor.setText(l.code.trim()));
-			controls.addView(resetBtn, new LinearLayout.LayoutParams(-2, dp(48)));
+			controls.addView(resetBtn, new LinearLayout.LayoutParams(-2, -2));
 
-			TextView runBtn = text("▶  Run Live", 13, th.onAccent, true);
+			MaterialButton runBtn = new MaterialButton(m3Ctx);
+			runBtn.setText("▶  Run Live");
+			runBtn.setMinimumHeight(dp(48));
 			runBtn.setMinHeight(dp(48));
-			runBtn.setGravity(Gravity.CENTER);
-			runBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), accentGrad(rad(14)), null));
-			LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+			M3Ui.styleFilledButton(runBtn, th);
+			LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, -2, 1f);
 			rlp.leftMargin = dp(8);
 			controls.addView(runBtn, rlp);
 			box.addView(controls, lp(-1, -2, dp(10)));
 
+			MaterialCardView outputCard = new MaterialCardView(m3Ctx);
+			M3Ui.styleCard(m3Ctx, outputCard, th, 14, false);
 			final LinearLayout outputWrap = col();
 			outputWrap.setPadding(dp(12), dp(12), dp(12), dp(12));
-			outputWrap.setBackground(shape(th.surface, rad(14), th.border));
-			box.addView(outputWrap, lp(-1, -2, dp(10)));
+			outputCard.addView(outputWrap);
+			box.addView(outputCard, lp(-1, -2, dp(10)));
 
 			final Runnable executeLive = () -> {
 				String src = editor.getText().toString();
@@ -706,12 +713,13 @@ final class LearnSheetUi {
 			runBtn.setOnClickListener(v -> executeLive.run());
 			executeLive.run();
 
-			TextView nextQuiz = text("Next: Take Quiz →", 12, th.accent, true);
+			MaterialButton nextQuiz = new MaterialButton(m3Ctx);
+			nextQuiz.setText("Next: Take Quiz →");
+			nextQuiz.setMinimumHeight(dp(48));
 			nextQuiz.setMinHeight(dp(48));
-			nextQuiz.setGravity(Gravity.CENTER);
-			nextQuiz.setBackground(ripple(alpha(th.accent, 0x1A), rad(14), alpha(th.accent, 0x55)));
+			M3Ui.styleTonalButton(nextQuiz, th);
 			nextQuiz.setOnClickListener(v -> selectTab.accept(2));
-			box.addView(nextQuiz, lp(-1, dp(48), dp(10)));
+			box.addView(nextQuiz, lp(-1, -2, dp(10)));
 
 			stage.addView(box);
 			animateIn(box);
@@ -720,9 +728,10 @@ final class LearnSheetUi {
 		// Tab 2: Interactive Color-Coded Quiz
 		renderers[2] = () -> {
 			LinearLayout box = col();
+			MaterialCardView qCardView = new MaterialCardView(m3Ctx);
+			M3Ui.styleCard(m3Ctx, qCardView, th, 16, false);
 			LinearLayout qCard = col();
 			qCard.setPadding(dp(14), dp(14), dp(14), dp(14));
-			qCard.setBackground(shape(th.surface, rad(16), th.border));
 
 			final boolean alreadyPassed = LearnProgress.isQuizPassed(act, l.id);
 			final TextView qHdr = text(alreadyPassed ? "QUICK QUIZ · ✓ MASTERED (+25 XP)" : "QUICK QUIZ (+25 XP)", 10,
@@ -779,14 +788,16 @@ final class LearnSheetUi {
 				qCard.addView(opt, lp(-1, -2, dp(8)));
 			}
 			qCard.addView(qFeedback, lp(-1, -2, dp(10)));
-			box.addView(qCard);
+			qCardView.addView(qCard);
+			box.addView(qCardView);
 
-			TextView nextBuild = text("Next: Coding Challenge →", 13, th.onAccent, true);
+			MaterialButton nextBuild = new MaterialButton(m3Ctx);
+			nextBuild.setText("Next: Coding Challenge →");
+			nextBuild.setMinimumHeight(dp(48));
 			nextBuild.setMinHeight(dp(48));
-			nextBuild.setGravity(Gravity.CENTER);
-			nextBuild.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), accentGrad(rad(14)), null));
+			M3Ui.styleFilledButton(nextBuild, th);
 			nextBuild.setOnClickListener(v -> selectTab.accept(3));
-			box.addView(nextBuild, lp(-1, dp(48), dp(12)));
+			box.addView(nextBuild, lp(-1, -2, dp(12)));
 
 			stage.addView(box);
 			animateIn(box);
@@ -795,17 +806,17 @@ final class LearnSheetUi {
 		// Tab 3: Interactive Challenge with Live Token Checklist
 		renderers[3] = () -> {
 			LinearLayout box = col();
+			MaterialCardView chCardView = new MaterialCardView(m3Ctx);
+			M3Ui.styleCard(m3Ctx, chCardView, th, 16, false);
 			LinearLayout chCard = col();
 			chCard.setPadding(dp(14), dp(14), dp(14), dp(14));
-			chCard.setBackground(shape(th.surface, rad(16), th.border));
 			boolean solved = LearnProgress.isChallengePassed(act, l.id);
 			final TextView chHdr = text(solved ? "CODING CHALLENGE · ✓ SOLVED (+40 XP)" : "CODING CHALLENGE (+40 XP)",
 					10, solved ? GREEN : th.accent, true);
 			chCard.addView(chHdr);
 			chCard.addView(text(ch.prompt, 14, th.fg, true), lp(-1, -2, dp(6)));
 
-			// Live token checklist pills
-			HorizontalScrollView chkScroll = new HorizontalScrollView(act);
+			HorizontalScrollView chkScroll = new HorizontalScrollView(m3Ctx);
 			chkScroll.setHorizontalScrollBarEnabled(false);
 			LinearLayout chkRow = row();
 			final TextView[] tokPills = new TextView[ch.requiredTokens.length];
@@ -821,7 +832,7 @@ final class LearnSheetUi {
 			chkScroll.addView(chkRow);
 			chCard.addView(chkScroll, lp(-1, -2, dp(8)));
 
-			final EditText chInput = new EditText(act);
+			final EditText chInput = new EditText(m3Ctx);
 			chInput.setHint(ch.starterHint);
 			chInput.setHintTextColor(alpha(th.muted, 0xAA));
 			chInput.setTextColor(0xFFE6EDF3);
@@ -844,16 +855,9 @@ final class LearnSheetUi {
 				}
 			};
 			chInput.addTextChangedListener(new TextWatcher() {
-				@Override
-				public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-				@Override
-				public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
-				@Override
-				public void afterTextChanged(Editable s) {
-					updateChecklist.run();
-				}
+				@Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+				@Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+				@Override public void afterTextChanged(Editable s) { updateChecklist.run(); }
 			});
 
 			final TextView hintBox = text("Hint: " + ch.starterHint, 12, th.accent, false);
@@ -862,22 +866,25 @@ final class LearnSheetUi {
 			hintBox.setVisibility(View.GONE);
 
 			LinearLayout helpers = row();
-			TextView hintBtn = text("Show Hint", 12, th.fg, true);
-			hintBtn.setMinHeight(dp(44));
-			hintBtn.setGravity(Gravity.CENTER);
-			hintBtn.setBackground(ripple(th.bg, rad(12), th.border));
+			MaterialButton hintBtn = new MaterialButton(m3Ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+			hintBtn.setText("Show Hint");
+			hintBtn.setMinimumHeight(dp(48));
+			hintBtn.setMinHeight(dp(48));
+			M3Ui.styleOutlinedButton(hintBtn, th);
 			hintBtn.setOnClickListener(v -> hintBox.setVisibility(hintBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-			TextView insertBtn = text("Insert Example", 12, th.accent, true);
-			insertBtn.setMinHeight(dp(44));
-			insertBtn.setGravity(Gravity.CENTER);
-			insertBtn.setBackground(ripple(alpha(th.accent, 0x16), rad(12), alpha(th.accent, 0x55)));
+
+			MaterialButton insertBtn = new MaterialButton(m3Ctx);
+			insertBtn.setText("Insert Example");
+			insertBtn.setMinimumHeight(dp(48));
+			insertBtn.setMinHeight(dp(48));
+			M3Ui.styleTonalButton(insertBtn, th);
 			insertBtn.setOnClickListener(v -> {
 				String clean = ch.starterHint.replaceFirst("(?i)^Example:\\s*", "");
 				chInput.setText(clean);
 				chInput.setSelection(chInput.getText().length());
 			});
-			helpers.addView(hintBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
-			LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+			helpers.addView(hintBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+			LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, -2, 1f);
 			ilp.leftMargin = dp(8);
 			helpers.addView(insertBtn, ilp);
 			chCard.addView(helpers, lp(-1, -2, dp(8)));
@@ -887,10 +894,11 @@ final class LearnSheetUi {
 			chFeedback.setPadding(dp(12), dp(10), dp(12), dp(10));
 			chFeedback.setVisibility(View.GONE);
 
-			TextView checkBtn = text("Check Solution", 13, th.onAccent, true);
-			checkBtn.setGravity(Gravity.CENTER);
+			MaterialButton checkBtn = new MaterialButton(m3Ctx);
+			checkBtn.setText("Check Solution");
+			checkBtn.setMinimumHeight(dp(48));
 			checkBtn.setMinHeight(dp(48));
-			checkBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), accentGrad(rad(14)), null));
+			M3Ui.styleFilledButton(checkBtn, th);
 			checkBtn.setOnClickListener(v -> {
 				chFeedback.setVisibility(View.VISIBLE);
 				String val = chInput.getText().toString();
@@ -910,9 +918,10 @@ final class LearnSheetUi {
 					chFeedback.setBackground(shape(alpha(th.error, 0x18), rad(12), alpha(th.error, 0x66)));
 				}
 			});
-			chCard.addView(checkBtn, lp(-1, dp(48), dp(10)));
+			chCard.addView(checkBtn, lp(-1, -2, dp(10)));
 			chCard.addView(chFeedback, lp(-1, -2, dp(8)));
-			box.addView(chCard);
+			chCardView.addView(chCard);
+			box.addView(chCardView);
 
 			stage.addView(box);
 			animateIn(box);
@@ -943,7 +952,7 @@ final class LearnSheetUi {
 			consoleTv.setPadding(dp(10), dp(8), dp(10), dp(8));
 			consoleTv.setBackground(shape(0xFF0A0F1A, rad(10), th.border));
 
-			WebView wv = new WebView(act);
+			WebView wv = new WebView(m3Ctx);
 			WebSettings ws = wv.getSettings();
 			ws.setJavaScriptEnabled(true);
 			ws.setDomStorageEnabled(false);
@@ -970,7 +979,7 @@ final class LearnSheetUi {
 			ArrayList<ComposePreviewUi.CompFunc> fns = ComposePreviewUi.parseFunctions(src);
 			if (!fns.isEmpty() && fns.get(0).root != null) {
 				final TextView inspectTv = text("Rendered @" + fns.get(0).name + "() — tap any element to inspect.", 11, th.muted, false);
-				FrameLayout canvas = new FrameLayout(act);
+				FrameLayout canvas = new FrameLayout(m3Ctx);
 				canvas.setPadding(dp(12), dp(12), dp(12), dp(12));
 				canvas.setBackground(shape(0xFF0E1424, rad(12), alpha(accent, 0x55)));
 				View rendered = ComposePreviewUi.renderNode(act, fns.get(0).root,
@@ -990,7 +999,7 @@ final class LearnSheetUi {
 			wrap.addView(text("LIVE XML PREVIEW", 10, accent, true));
 			try {
 				View v = XmlPreview.render(act, src, null);
-				FrameLayout canvas = new FrameLayout(act);
+				FrameLayout canvas = new FrameLayout(m3Ctx);
 				canvas.setPadding(dp(10), dp(10), dp(10), dp(10));
 				canvas.setBackground(shape(th.bg, rad(12), th.border));
 				canvas.addView(v, new FrameLayout.LayoutParams(-1, dp(180)));
@@ -1002,7 +1011,6 @@ final class LearnSheetUi {
 			}
 		}
 
-		// Kotlin / Java / Python instant stdout preview
 		wrap.addView(text("QUICK OUTPUT PREVIEW", 10, GREEN, true));
 		String out = simulateConsoleOutput(src);
 		TextView term = text(out, 12, 0xFFD2F7E5, false);
@@ -1108,7 +1116,6 @@ final class LearnSheetUi {
 				});
 			}
 		} catch (Exception ignored) {
-			// Fallback plain light monospace text
 		}
 		return sb;
 	}

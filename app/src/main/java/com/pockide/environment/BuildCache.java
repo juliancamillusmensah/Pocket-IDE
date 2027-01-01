@@ -53,9 +53,63 @@ final class BuildCache {
 		} catch (Throwable ignored) {}
 	}
 
+	static final class StepCacheEvent {
+		final String stepName;
+		final boolean hit;
+		final long durationMs;
+		final String reason;
+
+		StepCacheEvent(String stepName, boolean hit, long durationMs, String reason) {
+			this.stepName = stepName == null ? "" : stepName;
+			this.hit = hit;
+			this.durationMs = Math.max(0L, durationMs);
+			this.reason = reason == null ? "" : reason;
+		}
+	}
+
 	static void clearAll(File binDir) {
 		if (binDir == null) return;
 		PcFs.deleteRecursive(new File(binDir, CACHE_DIR));
+	}
+
+	static long cacheSizeBytes(File binDir) {
+		if (binDir == null) return 0L;
+		File dir = new File(binDir, CACHE_DIR);
+		if (!dir.exists()) return 0L;
+		return dirSize(dir);
+	}
+
+	private static long dirSize(File f) {
+		if (f == null || !f.exists()) return 0L;
+		if (f.isFile()) return f.length();
+		long sum = 0L;
+		File[] children = f.listFiles();
+		if (children != null) {
+			for (File c : children) sum += dirSize(c);
+		}
+		return sum;
+	}
+
+	static String formatBytes(long bytes) {
+		if (bytes <= 0L) return "0 B";
+		if (bytes < 1024L) return bytes + " B";
+		if (bytes < 1024L * 1024L) return String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0);
+		return String.format(java.util.Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0));
+	}
+
+	static String formatSummary(List<StepCacheEvent> events, File binDir) {
+		int total = events == null ? 0 : events.size();
+		int hits = 0;
+		if (events != null) {
+			for (StepCacheEvent e : events) {
+				if (e != null && e.hit) hits++;
+			}
+		}
+		long size = cacheSizeBytes(binDir);
+		if (total == 0) {
+			return "Cache " + formatBytes(size);
+		}
+		return hits + " of " + total + " steps cached · Cache " + formatBytes(size);
 	}
 
 	static String fingerprint(String salt, List<File> files) {

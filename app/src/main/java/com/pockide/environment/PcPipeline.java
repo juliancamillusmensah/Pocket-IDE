@@ -82,11 +82,20 @@ final class PcPipeline {
                 long stepStart = System.currentTimeMillis();
                 s.run(c);
                 long stepMs = System.currentTimeMillis() - stepStart;
-                ev.onStepEnd(true, stepMs < 120 && c.cachedStepHit ? "Cached (unchanged)" : null);
+                boolean hit = c.cachedStepHit;
+                boolean cacheable = isCacheableStep(s);
+                if (cacheable) {
+                    c.cacheEvents.add(new BuildCache.StepCacheEvent(
+                            s.name(), hit, stepMs, hit ? "Cached (unchanged)" : "Rebuilt"));
+                }
+                ev.onStepEnd(true, hit ? "Cached (unchanged)" : null);
                 c.cachedStepHit = false;
                 inStep = false;
             }
-            return PcResult.ok(c.signedApk, System.currentTimeMillis() - start).withNotes(project.notes());
+            String cacheSummary = BuildCache.formatSummary(c.cacheEvents, c.binDir);
+            return PcResult.ok(c.signedApk, System.currentTimeMillis() - start)
+                    .withNotes(project.notes())
+                    .withCacheStats(cacheSummary, c.binDir, c.cacheEvents);
         } catch (PcException e) {
             if (inStep) ev.onStepEnd(false, firstLine(e.getMessage()));
             return PcResult.fail(String.valueOf(e.getMessage()), System.currentTimeMillis() - start).withNotes(project.notes());
@@ -94,6 +103,10 @@ final class PcPipeline {
             if (inStep) ev.onStepEnd(false, firstLine(String.valueOf(t)));
             return PcResult.fail("Unexpected error: " + t, System.currentTimeMillis() - start).withNotes(project.notes());
         }
+    }
+
+    private static boolean isCacheableStep(PcStep s) {
+        return s instanceof PcAapt2 || s instanceof PcKotlinc || s instanceof PcEcj || s instanceof PcD8;
     }
 
     private static boolean hasSources(PcProject p, String ext) {

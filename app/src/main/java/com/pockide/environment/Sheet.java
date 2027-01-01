@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
@@ -23,11 +24,13 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.util.ArrayList;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.divider.MaterialDivider;
 
 /**
- * One bottom sheet for the whole app: rounded top, drag handle, title, scrolling body and an optional button bar.
- * Swipe it down, tap outside or press back to close it. Everything is plain views, so it follows the active theme.
+ * Shared Material 3 XML bottom sheet for Pocket IDE: rounded top container, drag handle,
+ * MaterialDivider, header, scrolling body, option/action XML rows with 48dp touch targets,
+ * and MaterialButton footer bar.
  */
 final class Sheet {
 	/** Button handler: return true to close the sheet, false to keep it open (for example when a field is empty). */
@@ -39,11 +42,13 @@ final class Sheet {
 	private final VTheme th;
 	private final Dialog dialog;
 	private final SheetPanel panel;
+	private final LayoutInflater inflater;
 	private final FrameLayout grab;
 	private final LinearLayout head, body, foot;
 	private final ScrollView scroll;
+	private final MaterialButton negBtn, posBtn;
 	private EditText focus;
-	private TextView positive;
+	private View positive;
 	private LinearLayout tileRow;
 	private int tileCount;
 	private Runnable onClose;
@@ -52,6 +57,7 @@ final class Sheet {
 	Sheet(Activity act, VTheme th) {
 		this.act = act;
 		this.th = th;
+		this.inflater = M3Ui.inflater(act);
 		dialog = new Dialog(act, th.light ? android.R.style.Theme_DeviceDefault_Light_Dialog_NoActionBar : android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
 
 		float r = dp(24);
@@ -64,42 +70,28 @@ final class Sheet {
 		panel.setOrientation(LinearLayout.VERTICAL);
 		panel.setBackground(bg);
 
-		// minimal centered drag handle with crisp hairline divider
-		grab = new FrameLayout(act);
-		View handle = new View(act);
+		inflater.inflate(R.layout.sheet_bottom_m3, panel, true);
+		grab = panel.findViewById(R.id.sheet_grab);
+		View handle = panel.findViewById(R.id.sheet_handle);
 		handle.setBackground(shape(VTheme.blend(th.bar, th.fg, 0.24f), dp(3), 0));
-		grab.addView(handle, new FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER));
 		grab.setOnTouchListener(new DragClose());
-		panel.addView(grab, new LinearLayout.LayoutParams(-1, dp(22)));
 
-		View accentBar = new View(act);
-		accentBar.setBackgroundColor(th.border);
-		panel.addView(accentBar, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2)));
+		MaterialDivider topDiv = panel.findViewById(R.id.sheet_top_divider);
+		M3Ui.styleDivider(topDiv, th);
 
-		head = new LinearLayout(act);
-		head.setOrientation(LinearLayout.VERTICAL);
-		head.setPadding(dp(22), dp(12), dp(22), dp(6));
-		panel.addView(head);
-
-		scroll = new ScrollView(act);
-		scroll.setVerticalScrollBarEnabled(false);
-		body = new LinearLayout(act);
-		body.setOrientation(LinearLayout.VERTICAL);
-		body.setPadding(dp(16), dp(4), dp(16), dp(10));
-		scroll.addView(body);
-		panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
-
-		foot = new LinearLayout(act);
-		foot.setPadding(dp(16), dp(8), dp(16), dp(16));
-		foot.setVisibility(View.GONE);
-		panel.addView(foot, new LinearLayout.LayoutParams(-1, -2));
+		head = panel.findViewById(R.id.sheet_head);
+		scroll = panel.findViewById(R.id.sheet_scroll);
+		body = panel.findViewById(R.id.sheet_body);
+		foot = panel.findViewById(R.id.sheet_foot);
+		negBtn = panel.findViewById(R.id.sheet_btn_negative);
+		posBtn = panel.findViewById(R.id.sheet_btn_positive);
 
 		dialog.setContentView(panel);
 		dialog.setCanceledOnTouchOutside(true);
 		Window w = dialog.getWindow();
 		if (w != null) {
 			w.setBackgroundDrawable(new ColorDrawable(0));
-			int maxW = Math.min(act.getResources().getDisplayMetrics().widthPixels, dp(560));
+			int maxW = Math.min(act.getResources().getDisplayMetrics().widthPixels, dp(580));
 			w.setLayout(maxW, WindowManager.LayoutParams.WRAP_CONTENT);
 			w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
 			w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
@@ -137,13 +129,6 @@ final class Sheet {
 		return new RippleDrawable(ColorStateList.valueOf(th.ripple), fill == 0 && stroke == 0 ? null : shape(fill, radiusPx, stroke), mask);
 	}
 
-	private GradientDrawable orange(float radiusPx, boolean danger) {
-		GradientDrawable g = new GradientDrawable();
-		g.setColor(danger ? th.error : th.accent);
-		g.setCornerRadius(radiusPx);
-		return g;
-	}
-
 	private TextView text(String t, int sp, int color, boolean bold) {
 		TextView v = new TextView(act);
 		v.setText(t);
@@ -159,14 +144,6 @@ final class Sheet {
 		v.setScaleType(ImageView.ScaleType.FIT_CENTER);
 		v.setLayoutParams(new FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp), Gravity.CENTER));
 		return v;
-	}
-
-	private View tile(int kind, int color, int sizeDp) {
-		FrameLayout f = new FrameLayout(act);
-		f.setBackground(shape(alpha(color, 0x22), dp(14), 0));
-		f.addView(icon(kind, 20, color));
-		f.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
-		return f;
 	}
 
 	// ------------------------------------------------------------------ building
@@ -225,9 +202,10 @@ final class Sheet {
 		e.setTextColor(th.fg);
 		e.setTextSize(16);
 		e.setSingleLine(true);
+		e.setMinHeight(dp(48));
 		e.setImeOptions(EditorInfo.IME_ACTION_NEXT);
 		e.setBackground(shape(th.surface, dp(16), th.border));
-		e.setPadding(dp(16), dp(14), dp(16), dp(14));
+		e.setPadding(dp(16), dp(12), dp(16), dp(12));
 		if (initial != null) {
 			e.setText(initial);
 			e.setSelection(initial.length());
@@ -251,24 +229,24 @@ final class Sheet {
 	/** Single-choice row (label, check mark when selected). Closes the sheet, then runs the action. */
 	Sheet option(String label, boolean selected, final Runnable run) {
 		endTiles();
-		LinearLayout r = new LinearLayout(act);
-		r.setGravity(Gravity.CENTER_VERTICAL);
-		r.setMinimumHeight(dp(48));
-		r.setPadding(dp(16), dp(12), dp(16), dp(12));
+		View r = inflater.inflate(R.layout.sheet_item_option_m3, body, false);
 		r.setBackground(ripple(selected ? alpha(th.accent, 0x22) : 0, dp(16), 0));
-		TextView t = text(label, 16, selected ? th.accent : th.fg, selected);
-		r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+		TextView t = r.findViewById(R.id.sheet_option_label);
+		t.setText(label);
+		t.setTextColor(selected ? th.accent : th.fg);
+		t.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+		ImageView ck = r.findViewById(R.id.sheet_option_check);
 		if (selected) {
-			ImageView ck = icon(Ic.CHECK, 20, th.accent);
-			r.addView(ck, new LinearLayout.LayoutParams(dp(20), dp(20)));
+			ck.setVisibility(View.VISIBLE);
+			ck.setImageDrawable(new Ic(Ic.CHECK, th.accent));
+		} else {
+			ck.setVisibility(View.GONE);
 		}
 		r.setOnClickListener(v -> {
 			dismiss();
 			if (run != null) run.run();
 		});
-		LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-		lp.bottomMargin = dp(2);
-		body.addView(r, lp);
+		body.addView(r);
 		return this;
 	}
 
@@ -276,27 +254,29 @@ final class Sheet {
 	Sheet action(int iconKind, String label, String sub, boolean danger, final Runnable run) {
 		endTiles();
 		int col = danger ? th.error : th.accent;
-		LinearLayout r = new LinearLayout(act);
-		r.setGravity(Gravity.CENTER_VERTICAL);
-		r.setMinimumHeight(dp(48));
-		r.setPadding(dp(8), dp(8), dp(8), dp(8));
+		View r = inflater.inflate(R.layout.sheet_item_action_m3, body, false);
 		r.setBackground(ripple(0, dp(18), 0));
-		r.addView(tile(iconKind, col, 44));
-		LinearLayout mid = new LinearLayout(act);
-		mid.setOrientation(LinearLayout.VERTICAL);
-		mid.setPadding(dp(14), 0, dp(8), 0);
-		mid.addView(text(label, 16, danger ? th.error : th.fg, true));
+		FrameLayout iconWrap = r.findViewById(R.id.sheet_action_icon_wrap);
+		iconWrap.setBackground(shape(alpha(col, 0x22), dp(14), 0));
+		ImageView iv = r.findViewById(R.id.sheet_action_icon);
+		iv.setImageDrawable(new Ic(iconKind, col));
+		iv.setContentDescription(label);
+		TextView tvTitle = r.findViewById(R.id.sheet_action_title);
+		tvTitle.setText(label);
+		tvTitle.setTextColor(danger ? th.error : th.fg);
+		TextView tvSub = r.findViewById(R.id.sheet_action_sub);
 		if (sub != null && sub.length() > 0) {
-			TextView s = text(sub, 12, th.muted, false);
-			s.setPadding(0, dp(1), 0, 0);
-			mid.addView(s);
+			tvSub.setVisibility(View.VISIBLE);
+			tvSub.setText(sub);
+			tvSub.setTextColor(th.muted);
+		} else {
+			tvSub.setVisibility(View.GONE);
 		}
-		r.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
 		r.setOnClickListener(v -> {
 			dismiss();
 			if (run != null) run.run();
 		});
-		body.addView(r, new LinearLayout.LayoutParams(-1, -2));
+		body.addView(r);
 		return this;
 	}
 
@@ -311,6 +291,7 @@ final class Sheet {
 		LinearLayout t = new LinearLayout(act);
 		t.setOrientation(LinearLayout.VERTICAL);
 		t.setGravity(Gravity.CENTER);
+		t.setMinimumHeight(dp(48));
 		t.setPadding(dp(4), dp(14), dp(4), dp(12));
 		int col = on ? th.accent : th.fg;
 		t.setBackground(ripple(on ? alpha(th.accent, 0x26) : th.surface, dp(18), on ? alpha(th.accent, 0x66) : th.border));
@@ -349,42 +330,32 @@ final class Sheet {
 
 	Sheet divider() {
 		endTiles();
-		View v = new View(act);
-		v.setBackgroundColor(th.border);
-		LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 1);
+		MaterialDivider div = new MaterialDivider(M3Ui.themedContext(act));
+		M3Ui.styleDivider(div, th);
+		LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(1));
 		lp.setMargins(dp(8), dp(8), dp(8), dp(8));
-		body.addView(v, lp);
+		body.addView(div, lp);
 		return this;
 	}
 
-	/** Cancel / confirm button bar under the body. */
+	/** Cancel / confirm Material 3 button bar under the body. */
 	Sheet buttons(String negative, String positiveLabel, boolean danger, final Go go) {
 		hasFoot = true;
-		foot.removeAllViews();
 		foot.setVisibility(View.VISIBLE);
 		if (negative != null) {
-			TextView n = text(negative, 15, th.fg, true);
-			n.setGravity(Gravity.CENTER);
-			n.setSingleLine(true);
-			n.setEllipsize(TextUtils.TruncateAt.END);
-			n.setPadding(dp(12), 0, dp(12), 0);
-			n.setBackground(ripple(0, dp(26), th.border));
-			n.setOnClickListener(v -> dismiss());
-			foot.addView(n, new LinearLayout.LayoutParams(0, dp(50), 1f));
+			negBtn.setVisibility(View.VISIBLE);
+			negBtn.setText(negative);
+			M3Ui.styleOutlinedButton(negBtn, th);
+			negBtn.setOnClickListener(v -> dismiss());
+		} else {
+			negBtn.setVisibility(View.GONE);
 		}
-		TextView p = text(positiveLabel, 15, th.onAccent, true);
-		p.setGravity(Gravity.CENTER);
-		p.setSingleLine(true);
-		p.setEllipsize(TextUtils.TruncateAt.END);
-		p.setPadding(dp(12), 0, dp(12), 0);
-		p.setBackground(orange(dp(26), danger));
-		p.setOnClickListener(v -> {
+		posBtn.setText(positiveLabel);
+		M3Ui.styleFilledButton(posBtn, th, danger);
+		posBtn.setOnClickListener(v -> {
 			if (go == null || go.run()) dismiss();
 		});
-		positive = p;
-		LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, dp(50), negative != null ? 1.4f : 1f);
-		if (negative != null) pl.leftMargin = dp(10);
-		foot.addView(p, pl);
+		positive = posBtn;
 		return this;
 	}
 
@@ -447,7 +418,7 @@ final class Sheet {
 			}
 
 			int wMax = MeasureSpec.getMode(wSpec) == MeasureSpec.UNSPECIFIED
-					? Math.min(getResources().getDisplayMetrics().widthPixels, dp(560))
+					? Math.min(getResources().getDisplayMetrics().widthPixels, dp(580))
 					: MeasureSpec.getSize(wSpec);
 			int childW = MeasureSpec.makeMeasureSpec(wMax, MeasureSpec.EXACTLY);
 			int looseH = MeasureSpec.makeMeasureSpec(maxPanelH, MeasureSpec.AT_MOST);

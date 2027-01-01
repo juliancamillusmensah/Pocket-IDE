@@ -41,7 +41,7 @@ final class CodeOutline {
 	private static final Pattern JAVA_TYPE = Pattern.compile(
 			"^\\s*(?:@[\\w.]+(?:\\([^)]*\\))?\\s+)*(?:public|private|protected|static|final|abstract|sealed|non-sealed|\\s)*\\b(class|interface|enum|record)\\s+([A-Za-z_][A-Za-z0-9_]*)");
 	private static final Pattern JAVA_METHOD = Pattern.compile(
-			"^\\s*(?:public|private|protected|static|final|abstract|synchronized|native|default|\\s)+[A-Za-z0-9_<>\\[\\],.?]+\\s+([a-zA-Z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)\\s*(?:throws\\s+[\\w.,\\s]+)?\\{?\\s*$");
+			"^\\s*(?:public|private|protected|static|final|abstract|synchronized|native|default|\\s)+[A-Za-z0-9_<>\\[\\],.?]+\\s+([a-zA-Z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)\\s*(?:throws\\s+[\\w.,\\s]+)?(?:\\{\\s*\\}?)?\\s*$");
 	private static final Pattern JAVA_FIELD = Pattern.compile(
 			"^\\s*(?:public|private|protected|static|final|volatile|transient|\\s)+(?:int|long|float|double|boolean|byte|short|char|String|[A-Z][A-Za-z0-9_<>]*)\\s+([a-zA-Z_][A-Za-z0-9_]*)\\s*(?:=|;)");
 

@@ -2,17 +2,22 @@ package com.pockide.environment;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.divider.MaterialDivider;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -21,7 +26,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 
 /**
- * Liquid Glass bottom sheet for the Build Tools & Dependencies Manager.
+ * Material 3 XML bottom sheet for the Build Tools & Dependencies Manager.
  * Supports Option A (resumable Maven Central / Google Maven downloads),
  * Option B (manual single-package import via SAF), and Option C (offline bundle ZIP import).
  */
@@ -36,6 +41,7 @@ final class BuildToolsSheetUi {
 	private static final String CAT_ALL = "All";
 
 	private final Activity act;
+	private final Context m3Ctx;
 	private final VTheme th;
 	private final BuildToolsManager manager;
 	private final ExecutorService io;
@@ -45,9 +51,9 @@ final class BuildToolsSheetUi {
 	private Sheet sheet;
 	private LinearLayout listBox;
 	private TextView kotlinSummary;
-	private TextView cacheBtn;
+	private MaterialButton cacheBtn;
 	private String selectedCat = CAT_ALL;
-	private final ArrayList<TextView> catChips = new ArrayList<TextView>();
+	private final ArrayList<Chip> catChips = new ArrayList<Chip>();
 	private final ArrayList<String> catKeys = new ArrayList<String>();
 	private final Map<String, ProgressBar> bars = new HashMap<String, ProgressBar>();
 	private final Map<String, TextView> states = new HashMap<String, TextView>();
@@ -56,6 +62,7 @@ final class BuildToolsSheetUi {
 
 	private BuildToolsSheetUi(Activity act, VTheme th, ExecutorService io, Host host) {
 		this.act = act;
+		this.m3Ctx = M3Ui.themedContext(act);
 		this.th = th;
 		this.manager = new BuildToolsManager(act);
 		this.io = io;
@@ -67,11 +74,11 @@ final class BuildToolsSheetUi {
 	}
 
 	private int dp(int v) {
-		return (int) (v * act.getResources().getDisplayMetrics().density + 0.5f);
+		return M3Ui.dp(act, v);
 	}
 
 	private static int alpha(int c, int a) {
-		return (a << 24) | (c & 0x00FFFFFF);
+		return M3Ui.alpha(c, a);
 	}
 
 	private GradientDrawable box(int fill, int radDp, int stroke) {
@@ -83,7 +90,7 @@ final class BuildToolsSheetUi {
 	}
 
 	private TextView tv(String t, int sp, int color, boolean bold) {
-		TextView v = new TextView(act);
+		TextView v = new TextView(m3Ctx);
 		v.setText(t);
 		v.setTextSize(sp);
 		v.setTextColor(color);
@@ -91,19 +98,28 @@ final class BuildToolsSheetUi {
 		return v;
 	}
 
-	private TextView chip(String label, boolean on, View.OnClickListener l) {
-		TextView t = tv(label, 12, on ? th.onAccent : th.fg, on);
-		t.setPadding(dp(11), dp(6), dp(11), dp(6));
-		t.setBackground(box(on ? th.accent : th.surface, 10, on ? 0 : th.border));
-		t.setOnClickListener(l);
+	private TextView badge(String text, int color) {
+		TextView t = tv(text, 10, color, true);
+		t.setPadding(dp(7), dp(3), dp(7), dp(3));
+		t.setBackground(box(alpha(color, 0x24), 6, 0));
 		return t;
 	}
 
-	private TextView badge(String text, int color) {
-		TextView t = tv(text, 10, color, true);
-		t.setPadding(dp(7), dp(2), dp(7), dp(2));
-		t.setBackground(box(alpha(color, 0x24), 6, 0));
-		return t;
+	private MaterialButton actionBtn(String label, boolean filled, boolean danger, View.OnClickListener l) {
+		MaterialButton b = filled
+				? new MaterialButton(m3Ctx)
+				: new MaterialButton(m3Ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+		b.setText(label);
+		b.setTextSize(12);
+		b.setMinimumHeight(dp(48));
+		b.setMinHeight(dp(48));
+		if (filled) M3Ui.styleFilledButton(b, th, danger);
+		else {
+			M3Ui.styleOutlinedButton(b, th);
+			if (danger) b.setTextColor(th.error);
+		}
+		b.setOnClickListener(l);
+		return b;
 	}
 
 	private void toast(String m) {
@@ -114,28 +130,30 @@ final class BuildToolsSheetUi {
 		sheet = new Sheet(act, th).title("Build Tools Manager", "On-device Java + Kotlin toolchain & libraries");
 		sheet.onClose(() -> closed = true);
 
-		sheet.add(deviceCard(), 2);
+		View root = M3Ui.inflate(act, R.layout.sheet_build_tools_m3, null, false);
+		bindDeviceCard(root);
 
-		// Top action bar: Install Kotlin (Option A), Offline Bundle (Option C), Clean Cache
-		HorizontalScrollView actScroll = new HorizontalScrollView(act);
-		actScroll.setHorizontalScrollBarEnabled(false);
-		LinearLayout actRow = new LinearLayout(act);
-		actRow.setGravity(Gravity.CENTER_VERTICAL);
+		MaterialButton installKt = root.findViewById(R.id.bt_install_kotlin_btn);
+		MaterialButton offlineBtn = root.findViewById(R.id.bt_offline_bundle_btn);
+		cacheBtn = root.findViewById(R.id.bt_clean_cache_btn);
+		LinearLayout catRow = root.findViewById(R.id.bt_cat_row);
+		MaterialDivider div = root.findViewById(R.id.bt_divider);
+		listBox = root.findViewById(R.id.bt_list_box);
 
-		TextView installKt = chip("Install Kotlin", true, v -> confirmInstallKotlin());
-		actRow.addView(installKt);
+		M3Ui.styleFilledButton(installKt, th);
+		installKt.setOnClickListener(v -> confirmInstallKotlin());
 
-		TextView offline = chip("Offline Bundle", false, v -> {
+		M3Ui.styleOutlinedButton(offlineBtn, th);
+		offlineBtn.setOnClickListener(v -> {
 			if (host != null) {
 				sheet.dismiss();
 				host.importBundle();
 			}
 		});
-		LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-2, -2);
-		olp.leftMargin = dp(8);
-		actRow.addView(offline, olp);
 
-		cacheBtn = chip("Clean Cache (" + BuildToolsPaths.formatBytes(manager.cacheSizeBytes()) + ")", false, v -> {
+		M3Ui.styleOutlinedButton(cacheBtn, th);
+		cacheBtn.setText("Clean Cache (" + BuildToolsPaths.formatBytes(manager.cacheSizeBytes()) + ")");
+		cacheBtn.setOnClickListener(v -> {
 			long bytes = manager.cacheSizeBytes();
 			if (bytes == 0) {
 				toast("Cache is already empty");
@@ -154,33 +172,52 @@ final class BuildToolsSheetUi {
 						});
 					})).show();
 		});
-		LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
-		clp.leftMargin = dp(8);
-		actRow.addView(cacheBtn, clp);
 
-		actScroll.addView(actRow);
-		sheet.add(actScroll, 10);
-
-		// Category filter chips
-		HorizontalScrollView catScroll = new HorizontalScrollView(act);
-		catScroll.setHorizontalScrollBarEnabled(false);
-		LinearLayout catRow = new LinearLayout(act);
-		catRow.setGravity(Gravity.CENTER_VERTICAL);
+		M3Ui.styleDivider(div, th);
 		addCatChip(catRow, CAT_ALL);
 		for (String cat : BuildToolComponent.CATEGORIES) addCatChip(catRow, cat);
-		catScroll.addView(catRow);
-		sheet.add(catScroll, 8);
-
-		listBox = new LinearLayout(act);
-		listBox.setOrientation(LinearLayout.VERTICAL);
-		sheet.add(listBox, 8);
 
 		renderList();
-		sheet.done("Close").show();
+		sheet.add(root, 2).done("Close").show();
+	}
+
+	private void bindDeviceCard(View root) {
+		DeviceCompat.Report r = DeviceCompat.inspect(act);
+		MaterialCardView card = root.findViewById(R.id.bt_device_card);
+		M3Ui.styleElevatedCard(m3Ctx, card, th, 14);
+
+		TextView title = root.findViewById(R.id.bt_device_title);
+		TextView abi = root.findViewById(R.id.bt_device_abi);
+		TextView summary = root.findViewById(R.id.bt_device_summary);
+		TextView nat = root.findViewById(R.id.bt_device_native);
+		kotlinSummary = root.findViewById(R.id.bt_kotlin_summary);
+		TextView warn = root.findViewById(R.id.bt_kotlin_warn);
+
+		title.setTextColor(th.fg);
+		int abiCol = r.bit64 ? GREEN : th.warn;
+		abi.setText(r.arm64 ? "ARM64" : r.primaryAbi);
+		abi.setTextColor(abiCol);
+		abi.setBackground(box(alpha(abiCol, 0x24), 6, 0));
+
+		summary.setText(r.summaryLine() + " · " + BuildToolsPaths.formatBytes(r.totalRamBytes) + " RAM");
+		summary.setTextColor(th.muted);
+
+		String nativeStatus = "AAPT2: " + (r.aapt2Executable ? "ready" : r.aapt2Present ? "no-exec" : "missing")
+				+ " · ECJ: " + (r.ecjPresent ? "ready" : "missing")
+				+ " · D8/R8: " + (r.r8Present ? "ready" : "missing")
+				+ " · apksig: " + (r.apksigPresent ? "ready" : "missing");
+		nat.setText(nativeStatus);
+		nat.setTextColor(th.muted);
+
+		updateKotlinSummary();
+		if (!r.kotlinMemoryRecommended()) {
+			warn.setVisibility(View.VISIBLE);
+			warn.setTextColor(th.warn);
+		}
 	}
 
 	private void addCatChip(LinearLayout row, String cat) {
-		TextView c = chip(shortCat(cat), cat.equals(selectedCat), v -> {
+		Chip c = M3Ui.makeChip(act, th, shortCat(cat), cat.equals(selectedCat), v -> {
 			selectedCat = cat;
 			styleCatChips();
 			renderList();
@@ -204,51 +241,8 @@ final class BuildToolsSheetUi {
 
 	private void styleCatChips() {
 		for (int i = 0; i < catChips.size(); i++) {
-			boolean on = catKeys.get(i).equals(selectedCat);
-			TextView c = catChips.get(i);
-			c.setTextColor(on ? th.onAccent : th.fg);
-			c.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-			c.setBackground(box(on ? th.accent : th.surface, 10, on ? 0 : th.border));
+			M3Ui.styleChip(act, catChips.get(i), th, catKeys.get(i).equals(selectedCat));
 		}
-	}
-
-	private View deviceCard() {
-		DeviceCompat.Report r = DeviceCompat.inspect(act);
-		LinearLayout card = new LinearLayout(act);
-		card.setOrientation(LinearLayout.VERTICAL);
-		card.setPadding(dp(14), dp(12), dp(14), dp(12));
-		card.setBackground(box(th.surface, 14, th.border));
-
-		LinearLayout head = new LinearLayout(act);
-		head.setGravity(Gravity.CENTER_VERTICAL);
-		head.addView(tv("Device Compatibility", 14, th.fg, true), new LinearLayout.LayoutParams(0, -2, 1f));
-		head.addView(badge(r.arm64 ? "ARM64" : r.primaryAbi, r.bit64 ? GREEN : th.warn));
-		card.addView(head);
-
-		TextView summary = tv(r.summaryLine() + " · " + BuildToolsPaths.formatBytes(r.totalRamBytes) + " RAM", 12, th.muted, false);
-		summary.setPadding(0, dp(4), 0, 0);
-		card.addView(summary);
-
-		String nativeStatus = "AAPT2: " + (r.aapt2Executable ? "ready" : r.aapt2Present ? "no-exec" : "missing")
-				+ " · ECJ: " + (r.ecjPresent ? "ready" : "missing")
-				+ " · D8/R8: " + (r.r8Present ? "ready" : "missing")
-				+ " · apksig: " + (r.apksigPresent ? "ready" : "missing");
-		TextView nat = tv(nativeStatus, 11, th.muted, false);
-		nat.setTypeface(Typeface.MONOSPACE);
-		nat.setPadding(0, dp(4), 0, 0);
-		card.addView(nat);
-
-		kotlinSummary = tv("", 12, th.accent, true);
-		kotlinSummary.setPadding(0, dp(6), 0, 0);
-		card.addView(kotlinSummary);
-		updateKotlinSummary();
-
-		if (!r.kotlinMemoryRecommended()) {
-			TextView warn = tv("Note: On-device Kotlin compilation works best on 64-bit devices with at least 2.5 GB RAM. Java builds stay fast on all devices.", 11, th.warn, false);
-			warn.setPadding(0, dp(4), 0, 0);
-			card.addView(warn);
-		}
-		return card;
 	}
 
 	private void updateKotlinSummary() {
@@ -413,13 +407,14 @@ final class BuildToolsSheetUi {
 		final String instVer = manager.installedVersion(c.id);
 		final String sha = manager.installedSha256(c.id);
 
-		LinearLayout card = new LinearLayout(act);
+		MaterialCardView cardView = new MaterialCardView(m3Ctx);
+		M3Ui.styleCard(m3Ctx, cardView, th, 14, active != null);
+
+		LinearLayout card = new LinearLayout(m3Ctx);
 		card.setOrientation(LinearLayout.VERTICAL);
 		card.setPadding(dp(14), dp(12), dp(14), dp(12));
-		card.setBackground(box(th.surface, 14, active != null ? th.accent : th.border));
 
-		// Header row: Name + status badge
-		LinearLayout head = new LinearLayout(act);
+		LinearLayout head = new LinearLayout(m3Ctx);
 		head.setGravity(Gravity.CENTER_VERTICAL);
 		TextView title = tv(c.name, 14, th.fg, true);
 		head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -431,7 +426,6 @@ final class BuildToolsSheetUi {
 		head.addView(badge(active != null ? active.state : BuildToolComponent.statusLabel(status), active != null ? th.accent : bColor));
 		card.addView(head);
 
-		// Version + size line
 		String verLine = "v" + (instVer != null ? instVer : (c.isBundled() ? c.bundledVersion : c.latestVersion));
 		if (instVer != null && !instVer.equals(c.latestVersion) && c.canDownload()) verLine += " → v" + c.latestVersion;
 		if (c.approxBytes > 0) verLine += " · " + BuildToolsPaths.formatBytes(c.approxBytes);
@@ -461,9 +455,8 @@ final class BuildToolsSheetUi {
 			card.addView(ev);
 		}
 
-		// Active progress bar
 		if (active != null) {
-			ProgressBar pb = new ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
+			ProgressBar pb = new ProgressBar(m3Ctx, null, android.R.attr.progressBarStyleHorizontal);
 			pb.setMax(100);
 			if (active.total > 0) {
 				pb.setIndeterminate(false);
@@ -482,18 +475,17 @@ final class BuildToolsSheetUi {
 			states.put(c.id, st);
 		}
 
-		// Action row
-		LinearLayout actions = new LinearLayout(act);
+		LinearLayout actions = new LinearLayout(m3Ctx);
 		actions.setGravity(Gravity.CENTER_VERTICAL);
 		LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
 		alp.topMargin = dp(8);
 
 		if (active != null) {
-			actions.addView(chip(active.paused.get() ? "Paused" : "Pause", false, v -> {
+			actions.addView(actionBtn(active.paused.get() ? "Paused" : "Pause", false, false, v -> {
 				manager.pause(c.id);
 				renderList();
 			}));
-			TextView cancelBtn = chip("Cancel", false, v -> {
+			MaterialButton cancelBtn = actionBtn("Cancel", false, true, v -> {
 				manager.cancel(c.id);
 				renderList();
 			});
@@ -501,17 +493,19 @@ final class BuildToolsSheetUi {
 			clp.leftMargin = dp(6);
 			actions.addView(cancelBtn, clp);
 			card.addView(actions, alp);
-			return card;
+			cardView.addView(card);
+			return cardView;
 		}
 
 		if (c.canDownload() && (status == BuildToolComponent.STATUS_MISSING || status == BuildToolComponent.STATUS_UPDATE || status == BuildToolComponent.STATUS_BUNDLED)) {
 			boolean partial = manager.hasPartial(c);
 			String label = partial ? "Resume" : err != null ? "Retry" : status == BuildToolComponent.STATUS_UPDATE ? "Update" : status == BuildToolComponent.STATUS_BUNDLED ? "Get Standalone" : "Install";
-			actions.addView(chip(label, partial || status == BuildToolComponent.STATUS_MISSING || status == BuildToolComponent.STATUS_UPDATE, v -> startDownload(c)));
+			boolean primary = partial || status == BuildToolComponent.STATUS_MISSING || status == BuildToolComponent.STATUS_UPDATE;
+			actions.addView(actionBtn(label, primary, false, v -> startDownload(c)));
 		}
 
 		if (status == BuildToolComponent.STATUS_IMPORT_ONLY || c.canDownload()) {
-			TextView imp = chip("Import", status == BuildToolComponent.STATUS_IMPORT_ONLY, v -> {
+			MaterialButton imp = actionBtn("Import", status == BuildToolComponent.STATUS_IMPORT_ONLY, false, v -> {
 				if (host != null) {
 					sheet.dismiss();
 					host.importSingle(c);
@@ -523,7 +517,7 @@ final class BuildToolsSheetUi {
 		}
 
 		if (status == BuildToolComponent.STATUS_INSTALLED || status == BuildToolComponent.STATUS_UPDATE) {
-			TextView rem = chip("Remove", false, v -> new AlertDialog.Builder(act)
+			MaterialButton rem = actionBtn("Remove", false, true, v -> new AlertDialog.Builder(act)
 					.setTitle("Remove " + c.name + "?")
 					.setMessage("Deletes the installed file from AndroidBuildTools/. Bundled fallbacks remain unaffected.")
 					.setNegativeButton("Cancel", null)
@@ -539,6 +533,7 @@ final class BuildToolsSheetUi {
 		}
 
 		if (actions.getChildCount() > 0) card.addView(actions, alp);
-		return card;
+		cardView.addView(card);
+		return cardView;
 	}
 }

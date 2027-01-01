@@ -3,17 +3,31 @@ package com.pockide.environment;
 import android.app.Activity;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.EditText;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** Liquid Glass bottom sheet for configuring Debug vs Release signing, custom keystores, and R8 shrinking. */
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.divider.MaterialDivider;
+import com.google.android.material.materialswitch.MaterialSwitch;
+
+import java.io.File;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Material 3 XML bottom sheet for Release signing, R8 shrinking,
+ * Keystore Preset Wizard (Play Upload / Standard / Enterprise), and Play-ready .aab export.
+ */
 final class ReleaseSheetUi {
 	interface Host {
 		void pickKeystore();
@@ -24,66 +38,30 @@ final class ReleaseSheetUi {
 
 	private final Activity act;
 	private final VTheme th;
+	private final File projectDir;
 	private final Host host;
 	private final ReleaseConfig cfg;
 	private Sheet sheet;
+	private File lastExportedAab;
 
-	private ReleaseSheetUi(Activity act, VTheme th, Host host) {
+	private ReleaseSheetUi(Activity act, VTheme th, File projectDir, Host host) {
 		this.act = act;
 		this.th = th;
+		this.projectDir = projectDir;
 		this.host = host;
 		this.cfg = ReleaseConfig.load(act);
 	}
 
 	static void show(Activity act, VTheme th, Host host) {
-		new ReleaseSheetUi(act, th, host).open();
+		new ReleaseSheetUi(act, th, null, host).open();
+	}
+
+	static void show(Activity act, VTheme th, File projectDir, Host host) {
+		new ReleaseSheetUi(act, th, projectDir, host).open();
 	}
 
 	private int dp(int v) {
 		return (int) (v * act.getResources().getDisplayMetrics().density + 0.5f);
-	}
-
-	private static int alpha(int c, int a) {
-		return (a << 24) | (c & 0x00FFFFFF);
-	}
-
-	private GradientDrawable box(int fill, int radDp, int stroke) {
-		GradientDrawable g = new GradientDrawable();
-		g.setColor(fill);
-		g.setCornerRadius(dp(th.r(radDp)));
-		if (stroke != 0) g.setStroke(Math.max(1, dp(1)), stroke);
-		return g;
-	}
-
-	private TextView tv(String t, int sp, int color, boolean bold) {
-		TextView v = new TextView(act);
-		v.setText(t);
-		v.setTextSize(sp);
-		v.setTextColor(color);
-		if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
-		return v;
-	}
-
-	private TextView chip(String label, boolean on, View.OnClickListener l) {
-		TextView t = tv(label, 12, on ? th.onAccent : th.fg, on);
-		t.setPadding(dp(12), dp(7), dp(12), dp(7));
-		t.setBackground(box(on ? th.accent : th.surface, 10, on ? 0 : th.border));
-		t.setOnClickListener(l);
-		return t;
-	}
-
-	private EditText input(String hint, String val, boolean password) {
-		EditText e = new EditText(act);
-		e.setHint(hint);
-		e.setHintTextColor(th.muted);
-		e.setTextColor(th.fg);
-		e.setTextSize(13);
-		e.setSingleLine(true);
-		e.setBackground(box(th.bg, 10, th.border));
-		e.setPadding(dp(12), dp(9), dp(12), dp(9));
-		if (password) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-		if (val != null && val.length() > 0) e.setText(val);
-		return e;
 	}
 
 	private void toast(String m) {
@@ -91,87 +69,158 @@ final class ReleaseSheetUi {
 	}
 
 	private void open() {
-		sheet = new Sheet(act, th).title("Release Signing & R8", "Configure custom keystore signing and code shrinking");
+		LayoutInflater inflater = M3Ui.inflater(act);
+		View root = inflater.inflate(R.layout.sheet_release_m3, null, false);
+		sheet = new Sheet(act, th).title("Release, Keystore & AAB", "Configure release signing, R8 shrinking & Play Bundle export");
 
-		// Build mode switch
-		LinearLayout modeCard = card();
-		modeCard.addView(toggleRow("Release signing mode",
-				"Sign APK with your custom keystore instead of the built-in debug key",
-				cfg.releaseMode, checked -> cfg.releaseMode = checked));
-		View div = new View(act);
-		div.setBackgroundColor(th.border);
-		LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, 1);
-		dlp.setMargins(0, dp(10), 0, dp(10));
-		modeCard.addView(div, dlp);
-		modeCard.addView(toggleRow("R8 shrink & optimize",
-				"Runs R8 on compiled classes using proguard-rules.pro (slower, smaller APK)",
-				cfg.minifyEnabled, checked -> cfg.minifyEnabled = checked));
-		sheet.add(modeCard, 2);
+		MaterialCardView modeCard = root.findViewById(R.id.rel_mode_card);
+		M3Ui.styleCard(act, modeCard, th, 16, false);
+
+		MaterialSwitch swRelease = root.findViewById(R.id.rel_sw_release);
+		swRelease.setChecked(cfg.releaseMode);
+		M3Ui.styleSwitch(swRelease, th);
+		swRelease.setOnCheckedChangeListener((b, c) -> cfg.releaseMode = c);
+		TextView swReleaseSub = root.findViewById(R.id.rel_sw_release_sub);
+		swReleaseSub.setTextColor(th.muted);
+
+		MaterialDivider divMode = root.findViewById(R.id.rel_div_mode);
+		M3Ui.styleDivider(divMode, th);
+
+		MaterialSwitch swMinify = root.findViewById(R.id.rel_sw_minify);
+		swMinify.setChecked(cfg.minifyEnabled);
+		M3Ui.styleSwitch(swMinify, th);
+		swMinify.setOnCheckedChangeListener((b, c) -> cfg.minifyEnabled = c);
+		TextView swMinifySub = root.findViewById(R.id.rel_sw_minify_sub);
+		swMinifySub.setTextColor(th.muted);
 
 		// Keystore card
-		LinearLayout ksCard = card();
-		LinearLayout ksHead = new LinearLayout(act);
-		ksHead.setGravity(Gravity.CENTER_VERTICAL);
-		ksHead.addView(tv("Custom Keystore", 14, th.fg, true), new LinearLayout.LayoutParams(0, -2, 1f));
-		TextView status = tv(cfg.hasKeystoreFile() ? "Imported" : "Not set", 10, cfg.hasKeystoreFile() ? GREEN : th.muted, true);
-		status.setPadding(dp(7), dp(2), dp(7), dp(2));
-		status.setBackground(box(alpha(cfg.hasKeystoreFile() ? GREEN : th.muted, 0x24), 6, 0));
-		ksHead.addView(status);
-		ksCard.addView(ksHead);
+		MaterialCardView ksCard = root.findViewById(R.id.rel_ks_card);
+		M3Ui.styleCard(act, ksCard, th, 16, false);
+		((TextView) root.findViewById(R.id.rel_ks_title)).setTextColor(th.fg);
 
-		TextView ksInfo = tv(cfg.hasKeystoreFile()
+		TextView ksBadge = root.findViewById(R.id.rel_ks_badge);
+		ksBadge.setText(cfg.hasKeystoreFile() ? "IMPORTED" : "NOT SET");
+		int badgeCol = cfg.hasKeystoreFile() ? GREEN : th.muted;
+		ksBadge.setTextColor(badgeCol);
+		GradientDrawable bg = new GradientDrawable();
+		bg.setColor(M3Ui.alpha(badgeCol, 0x24));
+		bg.setCornerRadius(dp(6));
+		ksBadge.setBackground(bg);
+
+		TextView ksInfo = root.findViewById(R.id.rel_ks_info);
+		ksInfo.setTextColor(th.muted);
+		ksInfo.setText(cfg.hasKeystoreFile()
 				? cfg.keystoreName() + " · " + (ReleaseConfig.hasSessionPassword() ? "password unlocked for this session" : "enter password below")
-				: "Import a PKCS12 (.p12 / .pfx) or BKS keystore file. Passwords stay in memory only and are never saved to disk.", 12, th.muted, false);
-		ksInfo.setPadding(0, dp(4), 0, dp(8));
-		ksCard.addView(ksInfo);
+				: "Create a keystore with one-tap Google Play presets or import an existing PKCS12 (.p12/.pfx) / BKS file.");
 
-		HorizontalScrollView ksScroll = new HorizontalScrollView(act);
-		ksScroll.setHorizontalScrollBarEnabled(false);
-		LinearLayout ksBtns = new LinearLayout(act);
-		ksBtns.addView(chip(cfg.hasKeystoreFile() ? "Replace Keystore" : "Import Keystore", !cfg.hasKeystoreFile(), v -> {
+		MaterialButton btnWizard = root.findViewById(R.id.rel_btn_wizard);
+		M3Ui.styleFilledButton(btnWizard, th, false);
+		btnWizard.setOnClickListener(v -> openPresetWizardSheet());
+
+		MaterialButton btnImport = root.findViewById(R.id.rel_btn_import);
+		M3Ui.styleOutlinedButton(btnImport, th);
+		btnImport.setOnClickListener(v -> {
 			sheet.dismiss();
 			if (host != null) host.pickKeystore();
-		}));
-		TextView genBtn = chip("Generate Keystore", true, v -> openGeneratorSheet());
-		LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-2, -2);
-		glp.leftMargin = dp(8);
-		ksBtns.addView(genBtn, glp);
+		});
+
+		MaterialButton btnRemove = root.findViewById(R.id.rel_btn_remove);
 		if (cfg.hasKeystoreFile()) {
-			TextView rem = chip("Remove", false, v -> {
+			btnRemove.setVisibility(View.VISIBLE);
+			btnRemove.setTextColor(th.error);
+			btnRemove.setOnClickListener(v -> {
 				ReleaseConfig.removeKeystore(act);
 				toast("Keystore removed");
 				if (host != null) host.onUpdated();
 				sheet.dismiss();
 			});
-			ksBtns.addView(rem, glp);
 		}
-		ksScroll.addView(ksBtns);
-		ksCard.addView(ksScroll);
 
+		TextView fpTv = root.findViewById(R.id.rel_ks_fingerprints);
 		String fp = cfg.certificateFingerprints();
 		if (!fp.isEmpty()) {
-			TextView fpTv = tv(fp, 10, th.accent, false);
+			fpTv.setVisibility(View.VISIBLE);
+			fpTv.setText(fp);
 			fpTv.setTypeface(Typeface.MONOSPACE);
-			fpTv.setTextIsSelectable(true);
-			fpTv.setPadding(0, dp(8), 0, dp(2));
-			ksCard.addView(fpTv);
+			fpTv.setTextColor(th.accent);
 		}
 
-		final EditText aliasIn = input("Key alias (optional — uses first key if blank)", cfg.alias, false);
-		final EditText storePassIn = input("Keystore password (session only)", "", true);
-		final EditText keyPassIn = input("Key password (optional — defaults to keystore password)", "", true);
+		final EditText aliasIn = root.findViewById(R.id.rel_input_alias);
+		final EditText storePassIn = root.findViewById(R.id.rel_input_store_pass);
+		final EditText keyPassIn = root.findViewById(R.id.rel_input_key_pass);
+		M3Ui.styleInput(act, aliasIn, th, 12);
+		M3Ui.styleInput(act, storePassIn, th, 12);
+		M3Ui.styleInput(act, keyPassIn, th, 12);
+		if (cfg.alias != null && !cfg.alias.isEmpty()) aliasIn.setText(cfg.alias);
 
-		LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, -2);
-		ilp.topMargin = dp(8);
-		ksCard.addView(aliasIn, ilp);
-		LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
-		plp.topMargin = dp(6);
-		ksCard.addView(storePassIn, plp);
-		ksCard.addView(keyPassIn, plp);
+		// Play-ready .aab card
+		MaterialCardView aabCard = root.findViewById(R.id.rel_aab_card);
+		M3Ui.styleElevatedCard(act, aabCard, th, 16);
+		((TextView) root.findViewById(R.id.rel_aab_title)).setTextColor(th.fg);
+		final TextView aabStatus = root.findViewById(R.id.rel_aab_status);
+		aabStatus.setTextColor(th.muted);
+		final File sourceApk = resolveSourceApk();
+		if (sourceApk == null) {
+			aabStatus.setText("Build an APK first, then export a signed Play-ready .aab containing BundleConfig.pb, base/dex, base/res & base/manifest.");
+		} else {
+			aabStatus.setText("Ready from " + sourceApk.getName() + " (" + BuildToolsPaths.formatBytes(sourceApk.length()) + ") → " + ApkVault.VISIBLE_AAB_FOLDER_LABEL);
+		}
 
-		sheet.add(ksCard, 10);
+		final MaterialButton btnExportAab = root.findViewById(R.id.rel_btn_export_aab);
+		final MaterialButton btnShareAab = root.findViewById(R.id.rel_btn_share_aab);
+		M3Ui.styleTonalButton(btnExportAab, th);
+		M3Ui.styleOutlinedButton(btnShareAab, th);
 
-		sheet.buttons("Cancel", "Save", () -> {
+		btnShareAab.setOnClickListener(v -> {
+			if (lastExportedAab != null && lastExportedAab.isFile()) {
+				ApkVault.shareBundle(act, lastExportedAab);
+			}
+		});
+
+		btnExportAab.setOnClickListener(v -> {
+			// Apply current alias/password inputs immediately so user doesn't have to close & reopen first
+			cfg.alias = aliasIn.getText().toString().trim();
+			String sp = storePassIn.getText().toString();
+			String kp = keyPassIn.getText().toString();
+			if (sp.length() > 0) ReleaseConfig.setSessionPasswords(sp, kp);
+			cfg.save(act);
+
+			if (sourceApk == null || !sourceApk.isFile()) {
+				toast("Build an APK first before exporting .aab");
+				return;
+			}
+			btnExportAab.setEnabled(false);
+			btnExportAab.setText("Packaging .aab…");
+			final Handler main = new Handler(Looper.getMainLooper());
+			final String pkgName = resolvePackageName(projectDir, sourceApk);
+			new Thread(() -> {
+				try {
+					final PcAabExporter.ExportResult res = PcAabExporter.exportFromProject(act, projectDir, sourceApk, pkgName);
+					main.post(() -> {
+						lastExportedAab = res.aabFile;
+						btnExportAab.setEnabled(true);
+						btnExportAab.setText("Export .aab");
+						btnShareAab.setVisibility(View.VISIBLE);
+						aabStatus.setTextColor(0xFF4ADE80);
+						aabStatus.setText("Exported " + res.aabFile.getName() + " (" + BuildToolsPaths.formatBytes(res.aabFile.length())
+								+ ", " + res.entryCount + " entries, signed with '" + res.alias + "')"
+								+ (res.visiblePath != null ? "\nSaved to " + res.visiblePath : ""));
+						toast("Play-ready .aab exported");
+					});
+				} catch (Exception ex) {
+					main.post(() -> {
+						btnExportAab.setEnabled(true);
+						btnExportAab.setText("Export .aab");
+						aabStatus.setTextColor(th.error);
+						String msg = ex.getMessage() != null ? ex.getMessage() : "AAB export failed";
+						aabStatus.setText(msg);
+						toast(msg);
+					});
+				}
+			}, "pc-aab-export").start();
+		});
+
+		sheet.add(root, 2).buttons("Cancel", "Save", () -> {
 			cfg.alias = aliasIn.getText().toString().trim();
 			String sp = storePassIn.getText().toString();
 			String kp = keyPassIn.getText().toString();
@@ -187,32 +236,67 @@ final class ReleaseSheetUi {
 		}).show();
 	}
 
-	private void openGeneratorSheet() {
-		final Sheet g = new Sheet(act, th).title("Generate PKCS12 Keystore", "2048-bit RSA · SHA256withRSA · On-device");
-		final EditText nameIn = input("Keystore file (e.g. release.p12)", "release.p12", false);
-		final EditText aliasIn = input("Key alias", "release", false);
-		final EditText passIn = input("Password (min 6 chars)", "", true);
-		final EditText cnIn = input("Common Name (CN)", "Developer", false);
-		final EditText orgIn = input("Organization (O)", "Pocket IDE", false);
-		final EditText countryIn = input("Country (2-letter code)", "US", false);
-		final EditText yearsIn = input("Validity (years)", "25", false);
-		g.add(nameIn, 4);
-		g.add(aliasIn, 4);
-		g.add(passIn, 4);
-		g.add(cnIn, 4);
-		g.add(orgIn, 4);
-		g.add(countryIn, 4);
-		g.add(yearsIn, 4);
-		g.buttons("Cancel", "Create Keystore", () -> {
+	private void openPresetWizardSheet() {
+		Sheet wizard = new Sheet(act, th).title("Release Keystore Wizard", "2048-bit RSA · SHA256withRSA · Play-compatible PKCS12");
+		final EditText wName = wizard.input("Keystore file (e.g. play-upload.p12)", "play-upload.p12");
+		final EditText wAlias = wizard.input("Key alias", "upload");
+		final EditText wPass = wizard.input("Password (min 6 chars)", "");
+		wPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+		final EditText wCn = wizard.input("Common Name (CN)", "Developer");
+		final EditText wOrg = wizard.input("Organization (O)", "Pocket IDE Studio");
+		final EditText wCountry = wizard.input("Country (2-letter code)", "US");
+		final EditText wYears = wizard.input("Validity (years)", "25");
+
+		wizard.label("Keystore Presets");
+		LinearLayout presets = new LinearLayout(act);
+		presets.setOrientation(LinearLayout.VERTICAL);
+
+		final String[][] defs = {
+				{"Google Play Upload Key", "Recommended for Play App Signing (.p12, 25y)", "play-upload.p12", "upload", "Play App Signing", "25"},
+				{"Standard Release Key", "General Android APK/AAB signing (.p12, 25y)", "release.p12", "release", "Mobile Studio", "25"},
+				{"Internal Enterprise Key", "Short-lived QA / internal distribution (10y)", "enterprise.p12", "enterprise", "Enterprise QA", "10"}
+		};
+		final TextView[] presetChips = new TextView[defs.length];
+		final int[] sel = {0};
+		for (int i = 0; i < defs.length; i++) {
+			final int idx = i;
+			TextView pc = M3Ui.makePillChip(act, th, defs[i][0] + " — " + defs[i][1], i == 0, v -> {
+				sel[0] = idx;
+				for (int j = 0; j < presetChips.length; j++) {
+					M3Ui.stylePillChip(act, presetChips[j], th, j == idx);
+				}
+				wName.setText(defs[idx][2]);
+				wAlias.setText(defs[idx][3]);
+				wOrg.setText(defs[idx][4]);
+				wYears.setText(defs[idx][5]);
+				wPass.requestFocus();
+			});
+			pc.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+			presetChips[i] = pc;
+			LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+			lp.bottomMargin = dp(6);
+			presets.addView(pc, lp);
+		}
+		wizard.add(presets, 2);
+		wizard.label("Certificate & Credentials");
+		wizard.add(wName, 4);
+		wizard.add(wAlias, 6);
+		wizard.add(wPass, 6);
+		wizard.add(wCn, 6);
+		wizard.add(wOrg, 6);
+		wizard.add(wCountry, 6);
+		wizard.add(wYears, 6);
+
+		wizard.buttons("Cancel", "Create Keystore", () -> {
 			try {
-				char[] pass = passIn.getText().toString().toCharArray();
+				char[] pass = wPass.getText().toString().toCharArray();
 				int yrs = 25;
-				try { yrs = Integer.parseInt(yearsIn.getText().toString().trim()); } catch (Exception ignored) {}
-				String al = aliasIn.getText().toString().trim();
+				try { yrs = Integer.parseInt(wYears.getText().toString().trim()); } catch (Exception ignored) {}
+				String al = wAlias.getText().toString().trim();
 				if (al.isEmpty()) al = "release";
-				java.io.File out = ReleaseConfig.generatePkcs12Keystore(
-						act, nameIn.getText().toString(), al, pass, pass,
-						cnIn.getText().toString(), orgIn.getText().toString(), countryIn.getText().toString(), yrs);
+				File out = ReleaseConfig.generatePkcs12Keystore(
+						act, wName.getText().toString(), al, pass, pass,
+						wCn.getText().toString(), wOrg.getText().toString(), wCountry.getText().toString(), yrs);
 				cfg.keystorePath = out.getAbsolutePath();
 				cfg.alias = al;
 				cfg.releaseMode = true;
@@ -231,28 +315,32 @@ final class ReleaseSheetUi {
 		}).show();
 	}
 
-	private LinearLayout card() {
-		LinearLayout c = new LinearLayout(act);
-		c.setOrientation(LinearLayout.VERTICAL);
-		c.setPadding(dp(14), dp(12), dp(14), dp(12));
-		c.setBackground(box(th.surface, 14, th.border));
-		return c;
+	private File resolveSourceApk() {
+		List<File> projApks = ApkInspectorUi.findApks(projectDir);
+		if (!projApks.isEmpty()) return projApks.get(0);
+		List<File> vaultApks = ApkVault.listApks(act);
+		return vaultApks.isEmpty() ? null : vaultApks.get(0);
 	}
 
-	private interface BoolCb { void onChange(boolean v); }
-
-	private View toggleRow(String title, String desc, boolean initial, BoolCb cb) {
-		LinearLayout row = new LinearLayout(act);
-		row.setGravity(Gravity.CENTER_VERTICAL);
-		LinearLayout col = new LinearLayout(act);
-		col.setOrientation(LinearLayout.VERTICAL);
-		col.addView(tv(title, 14, th.fg, true));
-		col.addView(tv(desc, 12, th.muted, false));
-		row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
-		Switch sw = new Switch(act);
-		sw.setChecked(initial);
-		sw.setOnCheckedChangeListener((b, c) -> cb.onChange(c));
-		row.addView(sw);
-		return row;
+	private static String resolvePackageName(File projectDir, File sourceApk) {
+		if (projectDir != null) {
+			File gradle = new File(projectDir, "app/build.gradle");
+			if (!gradle.isFile()) gradle = new File(projectDir, "app/build.gradle.kts");
+			if (gradle.isFile()) {
+				String s = Fs.read(gradle);
+				Matcher m = Pattern.compile("(?:namespace|applicationId)\\s*=?\\s*['\"]([^'\"]+)['\"]").matcher(s);
+				if (m.find()) return m.group(1);
+			}
+			File mf = new File(projectDir, "app/src/main/AndroidManifest.xml");
+			if (mf.isFile()) {
+				String s = Fs.read(mf);
+				Matcher m = Pattern.compile("package\\s*=\\s*\"([^\"]+)\"").matcher(s);
+				if (m.find()) return m.group(1);
+			}
+		}
+		if (sourceApk != null) {
+			return sourceApk.getName().replaceAll("-(debug|release)\\.apk$", "").replace(".apk", "");
+		}
+		return "com.pocketide.app";
 	}
 }

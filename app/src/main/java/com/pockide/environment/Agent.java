@@ -45,12 +45,56 @@ final class Agent {
 	private static final int MAX_STEPS_FREE = 16;
 	private static final int MAX_RESULT = 6000;
 
+	static final class FileSnapshot {
+		final File file;
+		final String prevContent;
+		final boolean wasNew;
+
+		FileSnapshot(File file, String prevContent, boolean wasNew) {
+			this.file = file;
+			this.prevContent = prevContent;
+			this.wasNew = wasNew;
+		}
+	}
+
+	static final class Checkpoint {
+		final String title;
+		final long timestampMs;
+		final ArrayList<FileSnapshot> changes = new ArrayList<FileSnapshot>();
+		boolean rolledBack;
+
+		Checkpoint(String title) {
+			this.title = title;
+			this.timestampMs = System.currentTimeMillis();
+		}
+
+		void recordOnce(File f, String prevContent, boolean wasNew) {
+			if (f == null) return;
+			for (FileSnapshot s : changes) {
+				if (s.file.equals(f)) return;
+			}
+			changes.add(new FileSnapshot(f, prevContent, wasNew));
+		}
+
+		String summaryText(File projectRoot) {
+			StringBuilder sb = new StringBuilder();
+			sb.append(changes.size()).append(" file").append(changes.size() == 1 ? "" : "s").append(" updated:\n");
+			for (FileSnapshot s : changes) {
+				String rel = (projectRoot != null) ? Fs.rel(projectRoot, s.file) : s.file.getName();
+				sb.append("• ").append(s.wasNew ? "[NEW] " : "[MOD] ").append(rel).append("\n");
+			}
+			return sb.toString().trim();
+		}
+	}
+
 	private final Host host;
 	private final VPrefs prefs;
 	private final Context ctx;
 	private final AiNet net = new AiNet();
 	private final ArrayList<AiProvider.Msg> msgs = new ArrayList<AiProvider.Msg>();
 	private final ArrayList<Object[]> undo = new ArrayList<Object[]>();
+	private final ArrayList<Checkpoint> checkpoints = new ArrayList<Checkpoint>();
+	private Checkpoint activeCheckpoint;
 	/** Provider + model the history belongs to; a change starts a fresh history (signatures and ids do not carry over). */
 	private String histKey = "";
 	volatile boolean cancelled;
@@ -79,6 +123,9 @@ final class Agent {
 	void run(String user) {
 		int mark = msgs.size();
 		boolean progressed = false;
+		String cpTitle = user == null ? "AI Edit" : user.trim();
+		if (cpTitle.length() > 48) cpTitle = cpTitle.substring(0, 47) + "…";
+		activeCheckpoint = new Checkpoint(cpTitle);
 		try {
 			net.reset();
 			String k = prefs.aiBase.trim() + "|" + prefs.aiModel.trim();
@@ -124,11 +171,16 @@ final class Agent {
 			else if (!finished) host.log("info", "Reached the " + maxSteps + "-step limit. Send another message to continue.");
 			String note = quotaNote(chain);
 			if (note.length() > 0 && !cancelled) host.log("info", note);
+			if (activeCheckpoint != null && !activeCheckpoint.changes.isEmpty()) {
+				checkpoints.add(activeCheckpoint);
+				host.log("plan", activeCheckpoint.summaryText(host.project()));
+			}
 		} catch (Exception e) {
 			if (!progressed) truncate(mark);
 			if (cancelled) host.log("info", "Stopped.");
 			else host.log("err", e.getMessage() == null ? e.toString() : e.getMessage());
 		} finally {
+			activeCheckpoint = null;
 			host.status("");
 			host.done();
 		}
@@ -146,7 +198,7 @@ final class Agent {
 				AiProvider provider = chain.provider(net);
 				prefs.countRequest(p.base, p.model);
 				JSONArray tools = new JSONArray(TOOLS);
-				if (ctx != null) McpManager.appendAgentTools(ctx, tools);
+				if (ctx != null) com.pockide.environment.mcp.McpToolRegistry.appendApprovedToolSchemas(ctx, tools);
 				return provider.chat(system, msgs, tools);
 			} catch (AiProvider.AiError e) {
 				if (cancelled) throw e;
@@ -251,6 +303,38 @@ final class Agent {
 		return "Reverted " + Fs.rel(host.project(), f);
 	}
 
+	Checkpoint beginCheckpointForTest(String title) {
+		activeCheckpoint = new Checkpoint(title);
+		checkpoints.add(activeCheckpoint);
+		return activeCheckpoint;
+	}
+
+	void recordMutation(File f, String prevContent, boolean wasNew) {
+		undo.add(new Object[]{f, prevContent});
+		if (activeCheckpoint != null) activeCheckpoint.recordOnce(f, prevContent, wasNew);
+	}
+
+	int checkpointCount() {
+		return checkpoints.size();
+	}
+
+	String rollbackLastCheckpoint() {
+		if (checkpoints.isEmpty()) return "No AI checkpoint available";
+		Checkpoint cp = checkpoints.remove(checkpoints.size() - 1);
+		if (cp.rolledBack || cp.changes.isEmpty()) return "Checkpoint already rolled back";
+		for (int i = cp.changes.size() - 1; i >= 0; i--) {
+			FileSnapshot s = cp.changes.get(i);
+			if (s.wasNew || s.prevContent == null) {
+				s.file.delete();
+			} else {
+				Fs.write(s.file, s.prevContent);
+			}
+			host.edited(s.file);
+		}
+		cp.rolledBack = true;
+		return "Rolled back " + cp.changes.size() + " file" + (cp.changes.size() == 1 ? "" : "s");
+	}
+
 	private String system() {
 		File proj = host.project();
 		StringBuilder sb = new StringBuilder();
@@ -265,12 +349,13 @@ final class Agent {
 		sb.append("Do not open files that are unrelated to the task. ");
 		sb.append("When you are done, reply with a short summary (at most 5 lines) in the language the user wrote in.\n\n");
 		if (ctx != null) {
-			java.util.List<McpManager.AgentToolBinding> mcpTools = McpManager.activeAgentTools(ctx);
-			if (!mcpTools.isEmpty()) {
-				sb.append("External MCP tools connected (call mcp__* tools directly when helpful): ");
-				for (int i = 0; i < mcpTools.size() && i < 20; i++) {
+			java.util.List<com.pockide.environment.mcp.McpToolRegistry.RegisteredTool> approved =
+					com.pockide.environment.mcp.McpToolRegistry.listApprovedTools(ctx);
+			if (!approved.isEmpty()) {
+				sb.append("Approved MCP & built-in UI/UX tools (only call these approved tools when helpful): ");
+				for (int i = 0; i < approved.size() && i < 25; i++) {
 					if (i > 0) sb.append(", ");
-					sb.append(mcpTools.get(i).agentName);
+					sb.append(approved.get(i).agentToolName);
 				}
 				sb.append("\n\n");
 			}
@@ -389,7 +474,7 @@ final class Agent {
 			if (cur.indexOf(oldT, i + 1) >= 0) return "Error: old_text matches more than once. Include more surrounding lines.";
 			String[] ctxPair = editPreviewPair(cur, i, oldT, newT);
 			if (!host.confirm(path, ctxPair[0], ctxPair[1], false)) return "The user rejected this edit. Do not retry the same change; ask what they want.";
-			undo.add(new Object[]{f, cur});
+			recordMutation(f, cur, false);
 			if (!Fs.write(f, cur.substring(0, i) + newT + cur.substring(i + oldT.length()))) return "Error: write failed";
 			host.edited(f);
 			return "OK: edited " + path;
@@ -402,16 +487,22 @@ final class Agent {
 			boolean isNew = !f.exists();
 			String cur = isNew ? null : Fs.read(f);
 			if (!host.confirm(path, cur == null ? "" : cur, content, isNew)) return "The user rejected this write.";
-			undo.add(new Object[]{f, cur});
+			recordMutation(f, cur, isNew);
 			if (!Fs.write(f, content)) return "Error: write failed";
 			host.edited(f);
 			return "OK: wrote " + path;
 		}
 		if (name.startsWith("mcp__") && ctx != null) {
-			McpManager.AgentToolBinding b = McpManager.findBinding(ctx, name);
-			if (b == null) return "Error: MCP tool not connected (" + name + ")";
-			host.log("tool", "mcp " + b.server.name + " / " + b.tool.name);
-			return McpManager.callTool(b.server, b.tool.name, a);
+			com.pockide.environment.mcp.transport.McpCancellationToken tok =
+					new com.pockide.environment.mcp.transport.McpCancellationToken();
+			if (cancelled) tok.cancel();
+			com.pockide.environment.mcp.McpToolRegistry.RegisteredTool rt =
+					com.pockide.environment.mcp.McpToolRegistry.findByAgentName(ctx, name);
+			if (rt == null) return "Error: Tool is disabled, unapproved, or disconnected (" + name + ")";
+			host.log("tool", (rt.builtin ? "uiux " : "mcp ") + rt.serverName + " / " + rt.toolName);
+			return com.pockide.environment.mcp.McpToolRegistry.invokeApproved(
+					ctx, name, a, tok,
+					(srv, toolNm, preview) -> host.confirm("MCP Tool: " + srv + " / " + toolNm, "", preview, true));
 		}
 		return "Error: unknown tool " + name;
 	}

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:id="@+id/perms_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Server Permissions"
+            android:textColor="@color/mcp_fg"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Tools are never exposed automatically to the AI Assistant. Approve individual tools or servers below."
+            android:textColor="@color/mcp_muted"
+            android:textSize="12.5sp" />
+
+        <LinearLayout
+            android:id="@+id/perms_list_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical" />
+
+        <Space
+            android:layout_width="1dp"
+            android:layout_height="72dp" />
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

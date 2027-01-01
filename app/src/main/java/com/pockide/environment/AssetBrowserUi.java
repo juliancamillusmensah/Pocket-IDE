@@ -12,10 +12,15 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.divider.MaterialDivider;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -28,7 +33,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 
 /**
- * Drawable & SVG Asset Browser with thumbnail previews, Vector XML creator, and Android-safe importer.
+ * Material 3 XML Drawable & SVG Asset Browser with thumbnail previews, Vector XML creator, and Android-safe importer.
  */
 final class AssetBrowserUi {
 	interface FilePick {
@@ -178,26 +183,27 @@ final class AssetBrowserUi {
 	}
 
 	static void show(final Activity act, final VTheme th, final File project, final ExecutorService io,
-	                 final Runnable onImportClick, final FilePick onOpenFile) {
+					 final Runnable onImportClick, final FilePick onOpenFile) {
 		if (project == null) return;
+		final Context m3 = M3Ui.themedContext(act);
 		final Sheet sh = new Sheet(act, th).title("Asset & Drawable Browser", "Preview drawables, create Vector XML icons & import PNG/SVG");
 
-		sh.action(Ic.FILE_PLUS, "Import Image or SVG", "Copy an image or SVG into project resources with safe lowercase naming", false, () -> {
+		View root = M3Ui.inflate(act, R.layout.sheet_asset_browser_m3, null, false);
+		MaterialButton importBtn = root.findViewById(R.id.ab_import_btn);
+		MaterialButton vectorBtn = root.findViewById(R.id.ab_vector_btn);
+		MaterialDivider div = root.findViewById(R.id.ab_divider);
+		final TextView countTv = root.findViewById(R.id.ab_count_tv);
+		final LinearLayout listBox = root.findViewById(R.id.ab_list_box);
+
+		M3Ui.styleFilledButton(importBtn, th);
+		M3Ui.styleTonalButton(vectorBtn, th);
+		M3Ui.styleDivider(div, th);
+		countTv.setTextColor(th.muted);
+
+		importBtn.setOnClickListener(v -> {
 			if (onImportClick != null) onImportClick.run();
 		});
-		sh.action(Ic.SPARK, "Create Preset Vector XML", "Generate a ready-to-use Material vector drawable in res/drawable", false, () -> {
-			showVectorCreator(act, th, project, onOpenFile);
-		});
-
-		final TextView countTv = new TextView(act);
-		countTv.setText("Scanning project assets…");
-		countTv.setTextColor(th.muted);
-		countTv.setTextSize(12);
-		sh.add(countTv, 8);
-
-		final LinearLayout listBox = new LinearLayout(act);
-		listBox.setOrientation(LinearLayout.VERTICAL);
-		sh.add(listBox, 6);
+		vectorBtn.setOnClickListener(v -> showVectorCreator(act, th, project, onOpenFile));
 
 		final Handler ui = new Handler(Looper.getMainLooper());
 		io.execute(() -> {
@@ -206,13 +212,17 @@ final class AssetBrowserUi {
 				listBox.removeAllViews();
 				countTv.setText(assets.isEmpty() ? "No drawables, PNGs, or SVGs found yet." : assets.size() + " asset file" + (assets.size() == 1 ? "" : "s") + " in project");
 				for (final AssetItem item : assets) {
-					LinearLayout card = new LinearLayout(act);
-					card.setGravity(Gravity.CENTER_VERTICAL);
-					card.setPadding(dp(act, 10), dp(act, 8), dp(act, 10), dp(act, 8));
-					card.setBackground(boxBg(act, th.surface, dp(act, 12), th.border));
+					MaterialCardView cardView = new MaterialCardView(m3);
+					M3Ui.styleCard(m3, cardView, th, 12, false);
 
-					ImageView thumb = new ImageView(act);
+					LinearLayout card = new LinearLayout(m3);
+					card.setGravity(Gravity.CENTER_VERTICAL);
+					card.setMinimumHeight(dp(act, 56));
+					card.setPadding(dp(act, 10), dp(act, 8), dp(act, 10), dp(act, 8));
+
+					ImageView thumb = new ImageView(m3);
 					thumb.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+					thumb.setContentDescription(item.file.getName());
 					thumb.setBackground(boxBg(act, th.bg, dp(act, 8), th.border));
 					thumb.setPadding(dp(act, 4), dp(act, 4), dp(act, 4), dp(act, 4));
 					Bitmap bm = decodeThumb(item.file, dp(act, 42));
@@ -223,10 +233,10 @@ final class AssetBrowserUi {
 					}
 					card.addView(thumb, new LinearLayout.LayoutParams(dp(act, 44), dp(act, 44)));
 
-					LinearLayout mid = new LinearLayout(act);
+					LinearLayout mid = new LinearLayout(m3);
 					mid.setOrientation(LinearLayout.VERTICAL);
 					mid.setPadding(dp(act, 10), 0, dp(act, 8), 0);
-					TextView nm = new TextView(act);
+					TextView nm = new TextView(m3);
 					nm.setText(item.file.getName());
 					nm.setTextColor(th.fg);
 					nm.setTextSize(13.5f);
@@ -235,7 +245,7 @@ final class AssetBrowserUi {
 					nm.setEllipsize(TextUtils.TruncateAt.MIDDLE);
 					mid.addView(nm);
 
-					TextView sub = new TextView(act);
+					TextView sub = new TextView(m3);
 					sub.setText(item.bucket + " · " + item.kind + " · " + StorageCleanerUi.formatBytes(item.bytes));
 					sub.setTextColor(th.muted);
 					sub.setTextSize(11);
@@ -243,14 +253,20 @@ final class AssetBrowserUi {
 					mid.addView(sub);
 					card.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
 
-					TextView copyBtn = chip(act, th, "@ref");
+					MaterialButton copyBtn = new MaterialButton(m3);
+					copyBtn.setText("@ref");
+					copyBtn.setTextSize(11);
+					copyBtn.setMinimumHeight(dp(act, 48));
+					copyBtn.setMinHeight(dp(act, 48));
+					M3Ui.styleTonalButton(copyBtn, th);
 					copyBtn.setOnClickListener(v -> {
 						String ref = item.kind.equals("SVG") ? item.relPath : resourceRef(item.file, false);
 						copyClip(act, "Asset Ref", ref);
 					});
 					card.addView(copyBtn);
 
-					card.setOnClickListener(v -> {
+					cardView.addView(card);
+					cardView.setOnClickListener(v -> {
 						String codeRef = resourceRef(item.file, true);
 						copyClip(act, "Code Ref", codeRef);
 						if (item.kind.equals("Vector/XML") && onOpenFile != null) {
@@ -261,12 +277,12 @@ final class AssetBrowserUi {
 
 					LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
 					lp.bottomMargin = dp(act, 6);
-					listBox.addView(card, lp);
+					listBox.addView(cardView, lp);
 				}
 			});
 		});
 
-		sh.done("Close").show();
+		sh.add(root, 4).done("Close").show();
 	}
 
 	private static void showVectorCreator(final Activity act, final VTheme th, final File project, final FilePick onOpenFile) {
@@ -300,19 +316,6 @@ final class AssetBrowserUi {
 		} catch (Throwable t) {
 			return null;
 		}
-	}
-
-	private static TextView chip(Activity act, VTheme th, String text) {
-		TextView tv = new TextView(act);
-		tv.setText(text);
-		tv.setTextSize(11);
-		tv.setTextColor(th.accent);
-		tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-		tv.setGravity(Gravity.CENTER);
-		tv.setMinHeight(dp(act, 48));
-		tv.setPadding(dp(act, 10), dp(act, 6), dp(act, 10), dp(act, 6));
-		tv.setBackground(boxBg(act, (th.accent & 0x00FFFFFF) | 0x20000000, dp(act, 8), 0));
-		return tv;
 	}
 
 	private static void copyClip(Context ctx, String label, String val) {

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_mcp_overview"
+        android:icon="@drawable/mcp_ic_overview"
+        android:title="@string/mcp_nav_overview" />
+    <item
+        android:id="@+id/nav_mcp_marketplace"
+        android:icon="@drawable/mcp_ic_store"
+        android:title="@string/mcp_nav_marketplace" />
+    <item
+        android:id="@+id/nav_mcp_installed"
+        android:icon="@drawable/mcp_ic_servers"
+        android:title="@string/mcp_nav_installed" />
+    <item
+        android:id="@+id/nav_mcp_tools"
+        android:icon="@drawable/mcp_ic_tools"
+        android:title="@string/mcp_nav_tools" />
+    <item
+        android:id="@+id/nav_mcp_runtimes"
+        android:icon="@drawable/mcp_ic_runtime"
+        android:title="@string/mcp_nav_runtimes" />
+</menu>

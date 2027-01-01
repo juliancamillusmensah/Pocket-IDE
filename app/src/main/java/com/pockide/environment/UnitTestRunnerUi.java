@@ -4,15 +4,23 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
 
 import dalvik.system.DexClassLoader;
 
@@ -31,10 +39,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * On-device Kotlin & Java Unit Test Runner.
+ * On-device Kotlin & Java Unit Test Runner (Material 3 XML edition).
  * Discovers @Test classes in src/test, app/src/test, or open *Test.{java,kt} files,
  * injects an ephemeral JUnit 4 shim (@Test, @Before, @After, @Ignore, Assert), compiles via
- * ECJ / Kotlinc -> D8 -> DexClassLoader, executes each test method, and displays rich results.
+ * ECJ / Kotlinc -> D8 -> DexClassLoader, executes each test method, and displays M3 metric & report cards.
  */
 final class UnitTestRunnerUi {
 
@@ -174,20 +182,127 @@ final class UnitTestRunnerUi {
 
 	static void show(final Activity act, final VTheme th, final File projectRoot, final File activeFile) {
 		final float d = act.getResources().getDisplayMetrics().density;
-		final Sheet sh = new Sheet(act, th).title("Unit Test Runner",
-				"On-device @Test runner for Java & Kotlin");
+		LayoutInflater inflater = M3Ui.inflater(act);
+		View root = inflater.inflate(R.layout.sheet_unit_tests_m3, null, false);
+		final Sheet sh = new Sheet(act, th).title("Unit Test Runner", "On-device @Test runner for Java & Kotlin");
 
-		final TextView summaryTv = txt(act, "Scanning project tests…", 13, th.accent, true);
-		sh.add(summaryTv, 4);
+		MaterialCardView statusCard = root.findViewById(R.id.test_status_card);
+		M3Ui.styleElevatedCard(act, statusCard, th, 16);
+		final ProgressBar progress = root.findViewById(R.id.test_progress);
+		progress.setIndeterminateTintList(ColorStateList.valueOf(th.accent));
+		final TextView summaryTv = root.findViewById(R.id.test_summary_text);
+		summaryTv.setTextColor(th.accent);
 
-		final LinearLayout resultsBox = new LinearLayout(act);
-		resultsBox.setOrientation(LinearLayout.VERTICAL);
-		sh.add(resultsBox, 6);
+		final LinearLayout metricsRow = root.findViewById(R.id.test_metrics_row);
+		MaterialCardView cardPassed = root.findViewById(R.id.test_card_passed);
+		MaterialCardView cardFailed = root.findViewById(R.id.test_card_failed);
+		MaterialCardView cardSkipped = root.findViewById(R.id.test_card_skipped);
+		MaterialCardView cardTime = root.findViewById(R.id.test_card_time);
+		M3Ui.styleElevatedCard(act, cardPassed, th, 12);
+		M3Ui.styleElevatedCard(act, cardFailed, th, 12);
+		M3Ui.styleElevatedCard(act, cardSkipped, th, 12);
+		M3Ui.styleElevatedCard(act, cardTime, th, 12);
 
+		((TextView) root.findViewById(R.id.test_lbl_passed)).setTextColor(th.muted);
+		((TextView) root.findViewById(R.id.test_lbl_failed)).setTextColor(th.muted);
+		((TextView) root.findViewById(R.id.test_lbl_skipped)).setTextColor(th.muted);
+		((TextView) root.findViewById(R.id.test_lbl_time)).setTextColor(th.muted);
+		final TextView valPassed = root.findViewById(R.id.test_val_passed);
+		final TextView valFailed = root.findViewById(R.id.test_val_failed);
+		final TextView valSkipped = root.findViewById(R.id.test_val_skipped);
+		final TextView valTime = root.findViewById(R.id.test_val_time);
+		valPassed.setTextColor(0xFF4ADE80);
+		valFailed.setTextColor(th.error);
+		valSkipped.setTextColor(th.muted);
+		valTime.setTextColor(th.fg);
+
+		final ChipGroup filterGroup = root.findViewById(R.id.test_filter_chips);
+		final String[] filters = {"All", "Failed", "Passed"};
+		final String[] activeFilter = {"All"};
+		final SuiteReport[] latestRep = {null};
+
+		final LinearLayout resultsBox = root.findViewById(R.id.test_results_box);
 		final String[] reportClipboard = {""};
 		final Handler ui = new Handler(Looper.getMainLooper());
 
+		final Runnable renderCases = () -> {
+			resultsBox.removeAllViews();
+			SuiteReport rep = latestRep[0];
+			if (rep == null) return;
+			if (!rep.compiled) {
+				MaterialCardView errCard = new MaterialCardView(M3Ui.themedContext(act));
+				M3Ui.styleCard(act, errCard, th, 14, false);
+				errCard.setStrokeColor(th.error);
+				TextView errTv = txt(act, rep.compileError, 11.5f, 0xFFFF8080, false);
+				errTv.setTypeface(Typeface.MONOSPACE);
+				errTv.setTextIsSelectable(true);
+				errTv.setPadding((int) (12 * d), (int) (12 * d), (int) (12 * d), (int) (12 * d));
+				errCard.addView(errTv);
+				resultsBox.addView(errCard);
+				return;
+			}
+			if (rep.cases.isEmpty()) {
+				resultsBox.addView(txt(act, "No @Test methods found. Add a *Test.java or *Test.kt file under app/src/test/.",
+						12.5f, th.muted, false));
+				return;
+			}
+			int shown = 0;
+			String fMode = activeFilter[0];
+			for (TestCaseResult r : rep.cases) {
+				if ("Failed".equals(fMode) && (r.passed || r.skipped)) continue;
+				if ("Passed".equals(fMode) && (!r.passed || r.skipped)) continue;
+				shown++;
+				String icon = r.skipped ? "○" : (r.passed ? "✓" : "✕");
+				int col = r.skipped ? th.muted : (r.passed ? 0xFF4ADE80 : th.error);
+				MaterialCardView card = new MaterialCardView(M3Ui.themedContext(act));
+				M3Ui.styleCard(act, card, th, 14, false);
+				if (!r.passed && !r.skipped) card.setStrokeColor(th.error);
+
+				LinearLayout inner = new LinearLayout(act);
+				inner.setOrientation(LinearLayout.VERTICAL);
+				inner.setPadding((int) (14 * d), (int) (11 * d), (int) (14 * d), (int) (11 * d));
+
+				LinearLayout top = new LinearLayout(act);
+				top.setGravity(Gravity.CENTER_VERTICAL);
+				TextView name = txt(act, icon + "  " + simpleName(r.className) + "." + r.methodName, 13, col, true);
+				top.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+				top.addView(txt(act, r.durationMs + " ms", 11, th.muted, false));
+				inner.addView(top);
+
+				if (!r.error.isEmpty()) {
+					TextView err = txt(act, r.error, 11, 0xFFFF9B9B, false);
+					err.setTypeface(Typeface.MONOSPACE);
+					err.setPadding(0, (int) (6 * d), 0, 0);
+					err.setTextIsSelectable(true);
+					inner.addView(err);
+				}
+				card.addView(inner);
+				LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+				clp.topMargin = (int) (8 * d);
+				resultsBox.addView(card, clp);
+			}
+			if (shown == 0) {
+				TextView none = txt(act, "No " + fMode.toLowerCase(Locale.ROOT) + " tests in this run.", 12.5f, th.muted, false);
+				none.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
+				resultsBox.addView(none);
+			}
+		};
+
+		for (final String fn : filters) {
+			Chip c = M3Ui.makeChip(act, th, fn, "All".equals(fn), v -> {
+				activeFilter[0] = fn;
+				for (int i = 0; i < filterGroup.getChildCount(); i++) {
+					Chip ch = (Chip) filterGroup.getChildAt(i);
+					M3Ui.styleChip(act, ch, th, fn.equals(filters[i]));
+				}
+				renderCases.run();
+			});
+			filterGroup.addView(c);
+		}
+
 		final Runnable runTests = () -> {
+			progress.setVisibility(View.VISIBLE);
+			metricsRow.setVisibility(View.GONE);
 			summaryTv.setText("Compiling & executing @Test suite…");
 			summaryTv.setTextColor(th.accent);
 			resultsBox.removeAllViews();
@@ -195,72 +310,51 @@ final class UnitTestRunnerUi {
 			EXEC.execute(() -> {
 				final SuiteReport rep = executeSuite(act, projectRoot, activeFile);
 				ui.post(() -> {
-					resultsBox.removeAllViews();
+					progress.setVisibility(View.GONE);
+					latestRep[0] = rep;
 					if (!rep.compiled) {
 						summaryTv.setText("Compilation Failed · " + rep.totalMs + " ms");
 						summaryTv.setTextColor(th.error);
-						TextView errTv = txt(act, rep.compileError, 11.5f, 0xFFFF8080, false);
-						errTv.setTypeface(Typeface.MONOSPACE);
-						errTv.setTextIsSelectable(true);
-						resultsBox.addView(errTv);
 						reportClipboard[0] = rep.compileError;
+						renderCases.run();
 						return;
 					}
 					int p = rep.passedCount(), f = rep.failedCount(), sk = rep.skippedCount();
-					summaryTv.setText(p + " passed  ·  " + f + " failed" + (sk > 0 ? "  ·  " + sk + " skipped" : "")
-							+ "  ·  " + rep.totalMs + " ms");
+					metricsRow.setVisibility(View.VISIBLE);
+					valPassed.setText(String.valueOf(p));
+					valFailed.setText(String.valueOf(f));
+					valSkipped.setText(String.valueOf(sk));
+					valTime.setText(rep.totalMs + " ms");
+
+					summaryTv.setText(f == 0 ? "All tests passed (" + p + ")" : f + " failing · " + p + " passed");
 					summaryTv.setTextColor(f == 0 ? 0xFF4ADE80 : th.error);
 
 					StringBuilder clip = new StringBuilder(summaryTv.getText().toString()).append('\n');
-					if (rep.cases.isEmpty()) {
-						resultsBox.addView(txt(act, "No @Test methods found. Add a *Test.java or *Test.kt file under app/src/test/.",
-								12.5f, th.muted, false));
-					}
 					for (TestCaseResult r : rep.cases) {
 						String icon = r.skipped ? "○" : (r.passed ? "✓" : "✕");
-						int col = r.skipped ? th.muted : (r.passed ? 0xFF4ADE80 : th.error);
-						LinearLayout card = new LinearLayout(act);
-						card.setOrientation(LinearLayout.VERTICAL);
-						card.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
-						GradientDrawable g = new GradientDrawable();
-						g.setColor(th.surface);
-						g.setCornerRadius(12 * d);
-						g.setStroke(Math.max(1, (int) d), r.passed || r.skipped ? th.border : th.error);
-						card.setBackground(g);
-
-						LinearLayout top = new LinearLayout(act);
-						top.setGravity(Gravity.CENTER_VERTICAL);
-						TextView name = txt(act, icon + "  " + simpleName(r.className) + "." + r.methodName, 13, col, true);
-						top.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
-						top.addView(txt(act, r.durationMs + " ms", 11, th.muted, false));
-						card.addView(top);
 						clip.append(icon).append(' ').append(r.className).append('.').append(r.methodName)
 								.append(" (").append(r.durationMs).append("ms)\n");
-
-						if (!r.error.isEmpty()) {
-							TextView err = txt(act, r.error, 11, 0xFFFF9B9B, false);
-							err.setTypeface(Typeface.MONOSPACE);
-							err.setPadding(0, (int) (6 * d), 0, 0);
-							err.setTextIsSelectable(true);
-							card.addView(err);
-							clip.append("  ").append(r.error).append('\n');
-						}
-						LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
-						clp.topMargin = (int) (8 * d);
-						resultsBox.addView(card, clp);
+						if (!r.error.isEmpty()) clip.append("  ").append(r.error).append('\n');
 					}
 					reportClipboard[0] = clip.toString();
+					renderCases.run();
 				});
 			});
 		};
 
-		sh.action(Ic.REFRESH, "Re-run Tests", "Compile and execute all discovered @Test methods", false, runTests);
-		sh.action(Ic.COPY, "Copy Report", "Copy test summary & stacktraces", false, () -> {
+		MaterialButton btnRerun = root.findViewById(R.id.test_btn_rerun);
+		M3Ui.styleFilledButton(btnRerun, th, false);
+		btnRerun.setOnClickListener(v -> runTests.run());
+
+		MaterialButton btnCopy = root.findViewById(R.id.test_btn_copy);
+		M3Ui.styleOutlinedButton(btnCopy, th);
+		btnCopy.setOnClickListener(v -> {
 			ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
 			if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Test Report", reportClipboard[0]));
 			Toast.makeText(act, "Test report copied", Toast.LENGTH_SHORT).show();
 		});
-		sh.done("Close").show();
+
+		sh.add(root, 2).done("Close").show();
 		runTests.run();
 	}
 
@@ -303,7 +397,6 @@ final class UnitTestRunnerUi {
 			p.javaDirs.add(shimRoot);
 
 			boolean hasKt = false;
-			boolean hasJava = true; // junit shim is Java
 			for (File tf : testFiles) {
 				if (tf.getName().toLowerCase(Locale.ROOT).endsWith(".kt")) hasKt = true;
 				File parent = tf.getParentFile();
@@ -334,7 +427,6 @@ final class UnitTestRunnerUi {
 			c.kotlinClassesDir.mkdirs();
 			c.dexDir.mkdirs();
 
-			// Compile JUnit shim + Java sources first so Kotlin tests can reference @Test and Assert
 			new PcEcj().run(c);
 
 			if (hasKt) {

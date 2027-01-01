@@ -831,11 +831,21 @@ final class Complete {
 		final String name;
 		final String signature;
 		final String doc;
+		final int activeParamIndex;
 
 		ParamHint(String name, String signature, String doc) {
+			this(name, signature, doc, 0);
+		}
+
+		ParamHint(String name, String signature, String doc, int activeParamIndex) {
 			this.name = name;
 			this.signature = signature;
 			this.doc = doc;
+			this.activeParamIndex = Math.max(0, activeParamIndex);
+		}
+
+		ParamHint withParamIndex(int idx) {
+			return new ParamHint(name, signature, doc, idx);
 		}
 	}
 
@@ -848,16 +858,30 @@ final class Complete {
 		putDoc(m, "Log.d", "Log.d(tag: String, msg: String)", "Writes a debug message to Logcat.");
 		putDoc(m, "Log.e", "Log.e(tag: String, msg: String, tr?: Throwable)", "Writes an error message to Logcat.");
 		putDoc(m, "Log.i", "Log.i(tag: String, msg: String)", "Writes an info message to Logcat.");
-		putDoc(m, "Toast.makeText", "Toast.makeText(context, text, duration).show()", "Shows a brief popup message (LENGTH_SHORT / LENGTH_LONG).");
+		putDoc(m, "Log.w", "Log.w(tag: String, msg: String)", "Writes a warning message to Logcat.");
+		putDoc(m, "Toast.makeText", "Toast.makeText(context: Context, text: CharSequence, duration: Int)", "Shows a brief popup message (LENGTH_SHORT / LENGTH_LONG).");
+		putDoc(m, "makeText", "Toast.makeText(context: Context, text: CharSequence, duration: Int)", "Creates a standard Android Toast popup.");
 		putDoc(m, "findViewById", "findViewById<T>(@IdRes id: Int): T", "Looks up a View from the inflated layout by its R.id.");
 		putDoc(m, "setContentView", "setContentView(@LayoutRes layoutResID: Int)", "Inflates an XML layout as the Activity root view.");
+		putDoc(m, "startActivity", "startActivity(intent: Intent, options?: Bundle)", "Launches another Activity screen.");
+		putDoc(m, "Intent", "Intent(packageContext: Context, cls: Class<?>)", "Creates an explicit Intent targeting an Android component.");
+		putDoc(m, "putExtra", "putExtra(name: String, value: Any)", "Attaches a key-value payload to an Intent.");
 		putDoc(m, "getSharedPreferences", "getSharedPreferences(name: String, mode: Int)", "Opens a private key-value store (MODE_PRIVATE).");
+		putDoc(m, "putString", "putString(key: String, value: String?): Editor", "Stores a string entry inside SharedPreferences.Editor.");
+		putDoc(m, "getString", "getString(key: String, defValue: String?): String?", "Reads a string value or resource string by id.");
+		putDoc(m, "String.format", "String.format(locale: Locale, format: String, ...args)", "Formats values into a template string.");
 		putDoc(m, "setOnClickListener", "setOnClickListener(l: (View) -> Unit)", "Registers a tap callback on this View.");
-		putDoc(m, "Text", "Text(text: String, modifier?, color?, fontSize?)", "Jetpack Compose label rendering Material text.");
-		putDoc(m, "Button", "Button(onClick: () -> Unit, modifier?, content)", "Jetpack Compose filled Material 3 button.");
-		putDoc(m, "Column", "Column(modifier?, verticalArrangement?, content)", "Lays out children vertically in Compose.");
-		putDoc(m, "Row", "Row(modifier?, horizontalArrangement?, content)", "Lays out children horizontally in Compose.");
-		putDoc(m, "LazyColumn", "LazyColumn(modifier?, content: LazyListScope.() -> Unit)", "Vertically scrolling list that only composes visible items.");
+		putDoc(m, "Text", "Text(text: String, modifier: Modifier, color: Color, fontSize: TextUnit)", "Jetpack Compose label rendering Material text.");
+		putDoc(m, "Button", "Button(onClick: () -> Unit, modifier: Modifier, enabled: Boolean, content)", "Jetpack Compose filled Material 3 button.");
+		putDoc(m, "Card", "Card(modifier: Modifier, shape: Shape, colors: CardColors, content)", "Material 3 container card in Jetpack Compose.");
+		putDoc(m, "Scaffold", "Scaffold(modifier: Modifier, topBar, bottomBar, floatingActionButton, content)", "Material 3 top-level layout scaffold in Compose.");
+		putDoc(m, "TextField", "TextField(value: String, onValueChange: (String) -> Unit, label, modifier)", "Material 3 editable text input in Compose.");
+		putDoc(m, "LaunchedEffect", "LaunchedEffect(key1: Any?, block: suspend CoroutineScope.() -> Unit)", "Runs a side-effect coroutine scoped to composition.");
+		putDoc(m, "remember", "remember(key1: Any?, calculation: () -> T): T", "Caches computed state across recompositions.");
+		putDoc(m, "Column", "Column(modifier: Modifier, verticalArrangement, horizontalAlignment, content)", "Lays out children vertically in Compose.");
+		putDoc(m, "Row", "Row(modifier: Modifier, horizontalArrangement, verticalAlignment, content)", "Lays out children horizontally in Compose.");
+		putDoc(m, "LazyColumn", "LazyColumn(modifier: Modifier, state: LazyListState, content)", "Vertically scrolling list that only composes visible items.");
+		putDoc(m, "padding", "Modifier.padding(horizontal: Dp, vertical: Dp)", "Applies inner spacing around a Composable.");
 		putDoc(m, "listOf", "listOf(vararg elements: T): List<T>", "Creates an immutable read-only Kotlin list.");
 		putDoc(m, "mutableListOf", "mutableListOf(vararg elements: T): MutableList<T>", "Creates a modifiable Kotlin ArrayList.");
 		putDoc(m, "console.log", "console.log(...data: any[]): void", "Logs values to the browser/preview console.");
@@ -869,28 +893,48 @@ final class Complete {
 		putDoc(m, "setTimeout", "setTimeout(handler, delayMs?: number): number", "Runs a callback once after delayMs milliseconds.");
 		putDoc(m, "JSON.parse", "JSON.parse(text: string): any", "Parses a JSON string into a JavaScript value.");
 		putDoc(m, "JSON.stringify", "JSON.stringify(value, replacer?, space?): string", "Serializes a JavaScript value to JSON text.");
-		putDoc(m, "range", "range([start,] stop[, step])", "Generates a sequence of integers for loops.");
+		putDoc(m, "range", "range(start, stop, step)", "Generates a sequence of integers for loops.");
 		putDoc(m, "len", "len(obj) -> int", "Returns the length/item count of a sequence or mapping.");
 		putDoc(m, "open", "open(file, mode='r', encoding=None)", "Opens a file and returns a file object.");
 		return m;
 	}
 
 	private static void putDoc(HashMap<String, ParamHint> m, String key, String sig, String doc) {
-		m.put(key.toLowerCase(Locale.ROOT), new ParamHint(key, sig, doc));
+		m.put(key.toLowerCase(Locale.ROOT), new ParamHint(key, sig, doc, 0));
 	}
 
 	/** Detects if the caret is inside a known function/method call and returns its signature tooltip. */
 	static ParamHint hintFor(Lang lang, CharSequence text, int caret) {
+		return hintFor(lang, text, caret, null);
+	}
+
+	/** Detects active call signature + active parameter index from built-in docs or project symbols. */
+	static ParamHint hintFor(Lang lang, CharSequence text, int caret, List<Item> projectSymbols) {
 		if (text == null || caret <= 0 || lang == Lang.PLAIN || lang == Lang.MD || lang == Lang.JSON || lang == Lang.XML || lang == Lang.HTML || lang == Lang.CSS) {
 			return null;
 		}
 		int pos = Math.min(caret, text.length());
 		int depth = 0;
-		int limit = Math.max(0, pos - 160);
+		int commas = 0;
+		boolean inStr = false;
+		char quote = 0;
+		int limit = Math.max(0, pos - 220);
 		for (int i = pos - 1; i >= limit; i--) {
 			char c = text.charAt(i);
-			if (c == ')') depth++;
-			else if (c == '(') {
+			if (inStr) {
+				if (c == quote && (i == 0 || text.charAt(i - 1) != '\\')) inStr = false;
+				continue;
+			}
+			if (c == '"' || c == '\'') {
+				inStr = true;
+				quote = c;
+				continue;
+			}
+			if (c == ')' || c == ']' || c == '}') {
+				depth++;
+			} else if (c == ',' && depth == 0) {
+				commas++;
+			} else if (c == '(') {
 				if (depth == 0) {
 					int end = i;
 					while (end > 0 && Character.isWhitespace(text.charAt(end - 1))) end--;
@@ -899,17 +943,24 @@ final class Complete {
 					if (end <= start) return null;
 					String full = text.subSequence(start, end).toString();
 					ParamHint hit = PARAM_DOCS.get(full.toLowerCase(Locale.ROOT));
-					if (hit != null) return hit;
+					if (hit != null) return hit.withParamIndex(commas);
 					int dot = full.lastIndexOf('.');
-					if (dot > 0 && dot + 1 < full.length()) {
-						String tail = full.substring(dot + 1).toLowerCase(Locale.ROOT);
-						hit = PARAM_DOCS.get(tail);
-						if (hit != null) return hit;
+					String tail = (dot > 0 && dot + 1 < full.length()) ? full.substring(dot + 1) : full;
+					hit = PARAM_DOCS.get(tail.toLowerCase(Locale.ROOT));
+					if (hit != null) return hit.withParamIndex(commas);
+					if (projectSymbols != null && !projectSymbols.isEmpty()) {
+						String lowTail = tail.toLowerCase(Locale.ROOT) + "(";
+						for (Item it : projectSymbols) {
+							if (it != null && it.kind == SYMBOL && it.label != null
+									&& it.label.toLowerCase(Locale.ROOT).startsWith(lowTail)) {
+								return new ParamHint(tail, it.label, it.detail == null || it.detail.isEmpty() ? "Project method" : "Defined in " + it.detail, commas);
+							}
+						}
 					}
 					return null;
 				}
 				depth--;
-			} else if (c == ';' || c == '{' || c == '}') {
+			} else if (c == ';') {
 				return null;
 			}
 		}
@@ -921,16 +972,51 @@ final class Complete {
 	 * interfaces, objects, and functions for completion and auto-import.
 	 */
 	static ArrayList<Item> scanProjectSymbols(File projectRoot) {
+		return scanProjectSymbols(projectRoot, null);
+	}
+
+	/**
+	 * Scans live open buffers + project Java/Kotlin/XML files to collect classes, functions,
+	 * fields, XML IDs, and layout names for project-aware autocomplete and auto-import.
+	 */
+	static ArrayList<Item> scanProjectSymbols(File projectRoot, Map<File, String> openOverrides) {
 		ArrayList<Item> out = new ArrayList<Item>();
 		if (projectRoot == null || !projectRoot.isDirectory()) return out;
-		ArrayList<File> sourceFiles = new ArrayList<File>();
-		walkSources(projectRoot, sourceFiles, 250);
+		ArrayList<File> files = new ArrayList<File>();
+		walkProjectFiles(projectRoot, files, 300);
+		if (openOverrides != null) {
+			for (File extra : openOverrides.keySet()) {
+				if (extra != null && !files.contains(extra)) files.add(0, extra);
+			}
+		}
 		HashSet<String> seen = new HashSet<String>();
-		for (File f : sourceFiles) {
-			String name = f.getName().toLowerCase(Locale.ROOT);
-			Lang l = name.endsWith(".kt") || name.endsWith(".kts") ? Lang.KOTLIN : Lang.JAVA;
-			String text = Fs.read(f);
+		for (File f : files) {
+			String name = f.getName();
+			String low = name.toLowerCase(Locale.ROOT);
+			String text = textForFile(f, openOverrides);
 			if (text == null || text.length() == 0) continue;
+			if (low.endsWith(".xml")) {
+				String normPath = f.getPath().replace('\\', '/');
+				if (normPath.contains("/res/layout")) {
+					int dot = name.lastIndexOf('.');
+					String stem = dot > 0 ? name.substring(0, dot) : name;
+					if (stem.length() >= 2 && seen.add("L:" + stem)) {
+						out.add(new Item(stem, stem, SYMBOL, "layout XML", ""));
+					}
+				}
+				List<CodeOutline.Symbol> syms = CodeOutline.extract(text, Lang.XML);
+				for (CodeOutline.Symbol sym : syms) {
+					String id = sym.name == null ? "" : sym.name.trim();
+					if (id.startsWith("@+id/")) id = id.substring(5);
+					else if (id.startsWith("@id/")) id = id.substring(4);
+					if (id.length() >= 2 && isValidIdentifier(id) && seen.add("X:" + id)) {
+						out.add(new Item(id, id, SYMBOL, "R.id · " + name, ""));
+					}
+				}
+				continue;
+			}
+			if (!low.endsWith(".java") && !low.endsWith(".kt") && !low.endsWith(".kts")) continue;
+			Lang l = low.endsWith(".kt") || low.endsWith(".kts") ? Lang.KOTLIN : Lang.JAVA;
 			String pkg = extractPackage(text);
 			List<CodeOutline.Symbol> syms = CodeOutline.extract(text, l);
 			for (CodeOutline.Symbol sym : syms) {
@@ -939,15 +1025,21 @@ final class Complete {
 					if (simple.contains(" ") || simple.length() < 2) continue;
 					String fqn = pkg.length() > 0 ? pkg + "." + simple : "";
 					if (seen.add("T:" + simple + ":" + fqn)) {
-						out.add(new Item(simple, simple, CLASS, pkg.length() > 0 ? pkg : f.getName(), fqn));
+						out.add(new Item(simple, simple, CLASS, pkg.length() > 0 ? pkg : name, fqn));
 					}
 				} else if (sym.kind == CodeOutline.KIND_FUNC && sym.depth <= 1) {
 					String raw = sym.name;
 					int paren = raw.indexOf('(');
 					String simple = paren > 0 ? raw.substring(0, paren) : raw;
 					if (simple.length() < 2 || simple.equals("onCreate") || simple.equals("toString") || simple.equals("hashCode") || simple.equals("equals")) continue;
+					String insert = paren > 0 ? simple + "()" : simple;
 					if (seen.add("F:" + simple)) {
-						out.add(new Item(raw, simple, SYMBOL, f.getName(), ""));
+						out.add(new Item(raw, insert, SYMBOL, name, ""));
+					}
+				} else if (sym.kind == CodeOutline.KIND_FIELD && sym.depth <= 1) {
+					String simple = sym.name;
+					if (simple.length() >= 2 && isValidIdentifier(simple) && seen.add("V:" + simple)) {
+						out.add(new Item(simple, simple, SYMBOL, name, ""));
 					}
 				}
 			}

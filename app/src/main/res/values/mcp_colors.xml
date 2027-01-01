@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="mcp_bg">#F7F8FA</color>
+    <color name="mcp_surface">#FFFFFF</color>
+    <color name="mcp_surface_elevated">#F0F2F7</color>
+    <color name="mcp_stroke">#E2E5EB</color>
+    <color name="mcp_fg">#111318</color>
+    <color name="mcp_muted">#5B6270</color>
+    <color name="mcp_primary">#4F46E5</color>
+    <color name="mcp_on_primary">#FFFFFF</color>
+    <color name="mcp_primary_soft">#1A4F46E5</color>
+    <color name="mcp_success">#16A34A</color>
+    <color name="mcp_success_soft">#1A16A34A</color>
+    <color name="mcp_warn">#B45309</color>
+    <color name="mcp_warn_soft">#1AB45309</color>
+    <color name="mcp_error">#DC2626</color>
+    <color name="mcp_error_soft">#1ADC2626</color>
+    <color name="mcp_code_bg">#EFF1F5</color>
+</resources>

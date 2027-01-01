@@ -2,14 +2,17 @@ package com.pockide.environment;
 
 import android.app.Activity;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
-import android.widget.CheckBox;
+import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.divider.MaterialDivider;
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.io.File;
 import java.util.LinkedHashMap;
@@ -18,7 +21,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Visual AndroidManifest.xml and Permissions Editor sheet.
+ * Material Design 3 Visual AndroidManifest.xml and Permissions Editor sheet.
  * Safely toggles common Android permissions and application attributes without breaking XML structure.
  */
 final class ManifestEditorUi {
@@ -97,92 +100,96 @@ final class ManifestEditorUi {
 		final String initialXml = raw == null ? "" : raw;
 
 		final Sheet sh = new Sheet(act, th).title("Manifest & Permissions", manifest.getName());
+		View root = M3Ui.inflate(act, R.layout.sheet_manifest_editor_m3, null, false);
+		sh.add(root, 4);
 
-		sh.add(label(act, th, "Application Settings"), 4);
-		final EditText labelIn = input(act, th, "App Label (e.g. @string/app_name)", readAttr(initialXml, "label"));
-		sh.add(labelIn, 8);
+		MaterialCardView appCard = root.findViewById(R.id.manifest_app_card);
+		MaterialCardView permsCard = root.findViewById(R.id.manifest_perms_card);
+		MaterialDivider appDivider = root.findViewById(R.id.manifest_app_divider);
+		M3Ui.styleCard(act, appCard, th, 14, false);
+		M3Ui.styleCard(act, permsCard, th, 14, false);
+		M3Ui.styleDivider(appDivider, th);
 
-		LinearLayout clearRow = new LinearLayout(act);
-		clearRow.setGravity(Gravity.CENTER_VERTICAL);
-		clearRow.setPadding(dp(act, 12), dp(act, 8), dp(act, 12), dp(act, 8));
-		clearRow.setBackground(boxBg(act, th.surface, dp(act, 12), th.border));
-		TextView clearTv = new TextView(act);
-		clearTv.setText("Allow HTTP Cleartext Traffic\n(For local/dev API testing)");
-		clearTv.setTextColor(th.fg);
-		clearTv.setTextSize(13);
-		clearRow.addView(clearTv, new LinearLayout.LayoutParams(0, -2, 1f));
-		final Switch clearSw = new Switch(act);
+		TextView appTitle = root.findViewById(R.id.manifest_app_title);
+		TextView labelHint = root.findViewById(R.id.manifest_label_hint);
+		TextView clearTitle = root.findViewById(R.id.manifest_cleartext_title);
+		TextView clearSub = root.findViewById(R.id.manifest_cleartext_sub);
+		TextView permsTitle = root.findViewById(R.id.manifest_perms_title);
+		appTitle.setTextColor(th.accent);
+		labelHint.setTextColor(th.muted);
+		clearTitle.setTextColor(th.fg);
+		clearSub.setTextColor(th.muted);
+		permsTitle.setTextColor(th.accent);
+
+		final EditText labelIn = root.findViewById(R.id.manifest_label_input);
+		labelIn.setText(readAttr(initialXml, "label"));
+		M3Ui.styleInput(act, labelIn, th, 10);
+
+		final MaterialSwitch clearSw = root.findViewById(R.id.manifest_cleartext_switch);
 		clearSw.setChecked("true".equalsIgnoreCase(readAttr(initialXml, "usesCleartextTraffic")));
-		clearRow.addView(clearSw);
-		sh.add(clearRow, 12);
+		M3Ui.styleSwitch(clearSw, th);
 
-		sh.add(label(act, th, "Permissions"), 4);
-		final Map<String, CheckBox> checks = new LinkedHashMap<String, CheckBox>();
-		for (String[] p : PERMISSIONS) {
+		LinearLayout permsList = root.findViewById(R.id.manifest_perms_list);
+		final Map<String, MaterialSwitch> switches = new LinkedHashMap<String, MaterialSwitch>();
+		for (int i = 0; i < PERMISSIONS.length; i++) {
+			final String[] p = PERMISSIONS[i];
 			LinearLayout row = new LinearLayout(act);
 			row.setGravity(Gravity.CENTER_VERTICAL);
-			row.setPadding(dp(act, 10), dp(act, 6), dp(act, 10), dp(act, 6));
-			row.setBackground(boxBg(act, th.surface, dp(act, 12), th.border));
+			row.setMinimumHeight(M3Ui.dp(act, 52));
+			row.setPadding(0, M3Ui.dp(act, 6), 0, M3Ui.dp(act, 6));
 
-			CheckBox cb = new CheckBox(act);
-			cb.setChecked(hasPermission(initialXml, p[0]));
-			cb.setText(p[1] + "\n" + p[2]);
-			cb.setTextColor(th.fg);
-			cb.setTextSize(12.5f);
-			checks.put(p[0], cb);
-			row.addView(cb, new LinearLayout.LayoutParams(-1, -2));
+			LinearLayout info = new LinearLayout(act);
+			info.setOrientation(LinearLayout.VERTICAL);
+			info.setPadding(0, 0, M3Ui.dp(act, 10), 0);
 
-			LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-			rlp.bottomMargin = dp(act, 6);
-			sh.add(row, 6);
+			TextView name = new TextView(act);
+			name.setText(p[1]);
+			name.setTextColor(th.fg);
+			name.setTextSize(13.5f);
+			name.setTypeface(null, Typeface.BOLD);
+			info.addView(name);
+
+			TextView desc = new TextView(act);
+			desc.setText(p[2]);
+			desc.setTextColor(th.muted);
+			desc.setTextSize(11.5f);
+			info.addView(desc);
+			row.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
+
+			final MaterialSwitch sw = new MaterialSwitch(M3Ui.themedContext(act));
+			sw.setContentDescription(p[1]);
+			sw.setMinHeight(M3Ui.dp(act, 48));
+			sw.setChecked(hasPermission(initialXml, p[0]));
+			M3Ui.styleSwitch(sw, th);
+			switches.put(p[0], sw);
+			row.addView(sw);
+
+			row.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
+			permsList.addView(row);
+
+			if (i < PERMISSIONS.length - 1) {
+				MaterialDivider div = new MaterialDivider(M3Ui.themedContext(act));
+				M3Ui.styleDivider(div, th);
+				permsList.addView(div);
+			}
 		}
 
-		sh.action(Ic.SAVE, "Save AndroidManifest.xml", "Updates permissions & app attributes cleanly", false, () -> {
+		MaterialButton saveBtn = root.findViewById(R.id.manifest_save_btn);
+		M3Ui.styleFilledButton(saveBtn, th);
+		saveBtn.setOnClickListener(v -> {
 			String updated = initialXml;
 			String newLbl = labelIn.getText().toString().trim();
 			if (!newLbl.isEmpty()) updated = setAppAttr(updated, "label", newLbl);
 			updated = setAppAttr(updated, "usesCleartextTraffic", clearSw.isChecked() ? "true" : "false");
-			for (Map.Entry<String, CheckBox> e : checks.entrySet()) {
+			for (Map.Entry<String, MaterialSwitch> e : switches.entrySet()) {
 				updated = setPermission(updated, e.getKey(), e.getValue().isChecked());
 			}
 			Fs.write(manifest, updated);
 			Toast.makeText(act, "AndroidManifest.xml saved", Toast.LENGTH_SHORT).show();
 			if (onSaved != null) onSaved.run();
+			sh.dismiss();
 		});
+
 		sh.done("Close").show();
-	}
-
-	private static TextView label(Activity act, VTheme th, String text) {
-		TextView v = new TextView(act);
-		v.setText(text);
-		v.setTextSize(12);
-		v.setTypeface(Typeface.DEFAULT_BOLD);
-		v.setTextColor(th.accent);
-		return v;
-	}
-
-	private static EditText input(Activity act, VTheme th, String hint, String val) {
-		EditText e = new EditText(act);
-		e.setHint(hint);
-		e.setText(val);
-		e.setSingleLine(true);
-		e.setTextColor(th.fg);
-		e.setHintTextColor(th.muted);
-		e.setTextSize(13);
-		e.setPadding(dp(act, 12), dp(act, 10), dp(act, 12), dp(act, 10));
-		e.setBackground(boxBg(act, th.surface, dp(act, 12), th.border));
-		return e;
-	}
-
-	private static GradientDrawable boxBg(Activity act, int fill, int radPx, int stroke) {
-		GradientDrawable g = new GradientDrawable();
-		g.setColor(fill);
-		g.setCornerRadius(radPx);
-		if (stroke != 0) g.setStroke(Math.max(1, dp(act, 1)), stroke);
-		return g;
-	}
-
-	private static int dp(Activity act, int v) {
-		return (int) (v * act.getResources().getDisplayMetrics().density + 0.5f);
 	}
 }

@@ -40,6 +40,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -49,6 +50,8 @@ import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.google.android.material.divider.MaterialDivider;
 
 import org.xmlpull.v1.XmlPullParser;
 
@@ -280,17 +283,15 @@ final class XmlDesigner extends ContextWrapper {
         fileName = host.file() == null ? "layout.xml" : host.file().getName();
         decl = initial.trim().startsWith("<?xml");
 
-        LinearLayout page = box(1);
+        LinearLayout page = (LinearLayout) M3Ui.inflate(this, R.layout.panel_xml_designer_m3, null, false);
         page.setBackground(pageBackdrop());
 
-        LinearLayout top = row();
+        LinearLayout top = page.findViewById(R.id.designer_top_bar);
         top.setBackgroundColor(glassBg());
-        top.setPadding(dp(8), dp(8), dp(8), dp(6));
 
-        final TextView back = label("\u2190", 22, th.fg);
-        back.setPadding(dp(6), dp(4), dp(10), dp(4));
-        back.setContentDescription("Back");
-        top.addView(back);
+        ImageButton back = page.findViewById(R.id.designer_btn_back);
+        back.setImageDrawable(new Ic(Ic.ARROW, th.fg));
+        back.setRotation(180f);
         back.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (full) {
@@ -302,50 +303,36 @@ final class XmlDesigner extends ContextWrapper {
             }
         });
 
-        TextView logo = label("P", 20, th.onAccent);
-        logo.setTypeface(null, Typeface.BOLD_ITALIC);
-        logo.setGravity(Gravity.CENTER);
+        TextView logo = page.findViewById(R.id.designer_logo);
+        logo.setTextColor(th.onAccent);
         logo.setBackground(accentGradient(9));
-        LinearLayout.LayoutParams lpLogo = new LinearLayout.LayoutParams(dp(32), dp(32));
-        lpLogo.rightMargin = dp(4);
-        top.addView(logo, lpLogo);
 
-        TextView title = label("Pocket IDE\nVisual Designer", 11, th.muted);
-        SpannableString ts = new SpannableString(title.getText());
-        ts.setSpan(new RelativeSizeSpan(1.25f), 0, 10, 0);
-        ts.setSpan(new ForegroundColorSpan(th.fg), 0, 10, 0);
-        ts.setSpan(new StyleSpan(Typeface.BOLD), 0, 10, 0);
-        title.setText(ts);
-        title.setPadding(dp(6), 0, 0, 0);
-        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView titleTv = page.findViewById(R.id.designer_title);
+        titleTv.setTextColor(th.fg);
+        TextView subTv = page.findViewById(R.id.designer_subtitle);
+        subTv.setTextColor(th.muted);
+        subTv.setText(fileName);
 
-        undoBtn = chip(top, "\u21B6", false);
-        redoBtn = chip(top, "\u21B7", false);
-        chip(top, "CodeGen", false);
-        chip(top, "Save", false);
-        chip(top, "\u22EE", false);
-        page.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout topActions = page.findViewById(R.id.designer_top_actions);
+        undoBtn = chip(topActions, "\u21B6", false);
+        redoBtn = chip(topActions, "\u21B7", false);
+        chip(topActions, "CodeGen", false);
+        chip(topActions, "Save", false);
+        chip(topActions, "\u22EE", false);
         header = top;
 
-        modes = row();
-        add(page, modes, -2, 6);
+        MaterialDivider topDiv = page.findViewById(R.id.designer_top_divider);
+        M3Ui.styleDivider(topDiv, th);
 
-        status = label("", 11, th.muted);
-        status.setGravity(Gravity.CENTER);
-        status.setPadding(dp(8), dp(2), dp(8), dp(4));
-        page.addView(status);
+        modes = page.findViewById(R.id.designer_modes);
 
-        stage = new FrameLayout(this);
+        status = page.findViewById(R.id.designer_status);
+        status.setTextColor(th.muted);
+
+        stage = page.findViewById(R.id.designer_stage);
         stage.setBackground(dots());
-        LinearLayout body = row();
-        body.setPadding(0, 0, 0, 0);
-        LinearLayout column = box(1);
-        canvasBar = row();
-        canvasBar.setPadding(dp(6), dp(4), dp(6), dp(4));
-        column.addView(canvasBar);
-        column.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
-        body.addView(column, new LinearLayout.LayoutParams(0, -1, 1));
-        page.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout body = page.findViewById(R.id.designer_body);
+        canvasBar = page.findViewById(R.id.designer_canvas_bar);
         this.body = body;
 
         phone = new FrameLayout(this);
@@ -584,7 +571,9 @@ final class XmlDesigner extends ContextWrapper {
         String display = isCodeGen ? "</>" : k;
         TextView t = label(display, 12, on ? th.onAccent : th.fg);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(10), dp(7), dp(10), dp(7));
+        t.setMinimumHeight(dp(48));
+        t.setMinimumWidth(dp(48));
+        t.setPadding(dp(12), dp(8), dp(12), dp(8));
         if (on) {
             t.setBackground(accentGradient(14));
         } else {

@@ -115,12 +115,14 @@ final class EditorOverlays {
 
 		// 3. Quick-fix lightbulb button on diagnostic lines
 		bulbBtn = new TextView(ctx);
-		bulbBtn.setTextSize(12);
+		bulbBtn.setTextSize(12.5f);
 		bulbBtn.setTypeface(Typeface.DEFAULT_BOLD);
 		bulbBtn.setTextColor(0xFF0E1014);
-		bulbBtn.setGravity(Gravity.CENTER_VERTICAL);
-		bulbBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
-		bulbBtn.setMinHeight(dp(36));
+		bulbBtn.setGravity(Gravity.CENTER);
+		bulbBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
+		bulbBtn.setMinWidth(dp(48));
+		bulbBtn.setMinHeight(dp(48));
+		bulbBtn.setContentDescription("Quick-fix actions");
 		if (Build.VERSION.SDK_INT >= 21) bulbBtn.setElevation(dp(8));
 		bulbBtn.setVisibility(View.GONE);
 		bulbBtn.setOnClickListener(v -> {
@@ -225,13 +227,13 @@ final class EditorOverlays {
 			hintPill.setVisibility(View.GONE);
 			return;
 		}
-		hintSig.setText(hint.signature);
+		hintSig.setText(formatHighlightedSignature(hint.signature, hint.activeParamIndex));
 		hintDoc.setText(hint.doc);
 		hintDoc.setVisibility(hint.doc.length() > 0 ? View.VISIBLE : View.GONE);
 
 		int maxW = Math.max(dp(140), parent.getWidth() - dp(24));
-		int estH = dp(hint.doc.length() > 0 ? 44 : 28);
-		int x = Math.max(dp(8), Math.min(caretRect[0], parent.getWidth() - Math.min(maxW, dp(280)) - dp(8)));
+		int estH = dp(hint.doc.length() > 0 ? 46 : 30);
+		int x = Math.max(dp(8), Math.min(caretRect[0], parent.getWidth() - Math.min(maxW, dp(290)) - dp(8)));
 		int y = caretRect[1] - estH - dp(6);
 		if (y < dp(6)) y = Math.min(parent.getHeight() - estH - dp(6), caretRect[2] + dp(6));
 
@@ -240,6 +242,36 @@ final class EditorOverlays {
 		lp.topMargin = y;
 		hintPill.setLayoutParams(lp);
 		hintPill.setVisibility(View.VISIBLE);
+	}
+
+	private CharSequence formatHighlightedSignature(String sig, int activeParamIndex) {
+		if (sig == null) return "";
+		int open = sig.indexOf('(');
+		int close = sig.lastIndexOf(')');
+		if (open < 0 || close <= open + 1) return sig;
+		android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(sig);
+		int param = 0;
+		int depth = 0;
+		int segStart = open + 1;
+		for (int i = open + 1; i <= close; i++) {
+			char c = sig.charAt(i);
+			if (i < close && (c == '<' || c == '(' || c == '[')) depth++;
+			else if (i < close && (c == '>' || c == ')' || c == ']')) depth = Math.max(0, depth - 1);
+			if (i == close || (c == ',' && depth == 0)) {
+				if (param == activeParamIndex) {
+					int s = segStart;
+					while (s < i && Character.isWhitespace(sig.charAt(s))) s++;
+					if (s < i) {
+						sb.setSpan(new android.text.style.ForegroundColorSpan(th.accent), s, i, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+						sb.setSpan(new android.text.style.UnderlineSpan(), s, i, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+					}
+					break;
+				}
+				param++;
+				segStart = i + 1;
+			}
+		}
+		return sb;
 	}
 
 	void updateQuickFix(Diag.Issue issue, int[] caretRect) {

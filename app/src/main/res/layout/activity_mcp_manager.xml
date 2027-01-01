@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/mcp_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/mcp_bg"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/mcp_toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="?attr/actionBarSize"
+            android:background="@color/mcp_bg"
+            app:navigationIcon="@drawable/mcp_ic_back"
+            app:navigationContentDescription="@string/mcp_back"
+            app:title="@string/mcp_manager_title"
+            app:titleTextColor="@color/mcp_fg"
+            app:subtitleTextColor="@color/mcp_muted" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/mcp_stroke" />
+
+        <FrameLayout
+            android:id="@+id/mcp_content_container"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/mcp_stroke" />
+
+        <com.google.android.material.bottomnavigation.BottomNavigationView
+            android:id="@+id/mcp_bottom_nav"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/mcp_surface"
+            app:itemActiveIndicatorStyle="@null"
+            app:itemIconTint="@color/mcp_primary"
+            app:itemTextColor="@color/mcp_fg"
+            app:labelVisibilityMode="labeled"
+            app:menu="@menu/mcp_nav_menu" />
+    </LinearLayout>
+
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/mcp_fab_add"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="88dp"
+        android:contentDescription="@string/mcp_add_custom"
+        app:backgroundTint="@color/mcp_primary"
+        app:srcCompat="@drawable/mcp_ic_add"
+        app:tint="@color/mcp_on_primary" />
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

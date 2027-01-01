@@ -39,6 +39,16 @@ final class McpSheetUi {
 	private McpSheetUi() {}
 
 	static void show(final Activity act, final VTheme th, final File project, final Runnable onChanged) {
+		try {
+			android.content.Intent intent = new android.content.Intent(act, com.pockide.environment.mcp.ui.McpManagerActivity.class);
+			intent.putExtra(com.pockide.environment.mcp.ui.McpManagerActivity.EXTRA_LIGHT_THEME, th != null && th.light);
+			if (project != null) {
+				intent.putExtra(com.pockide.environment.mcp.ui.McpManagerActivity.EXTRA_PROJECT_DIR, project.getAbsolutePath());
+			}
+			act.startActivity(intent);
+			if (onChanged != null) onChanged.run();
+			return;
+		} catch (Throwable ignored) {}
 		final Handler main = new Handler(Looper.getMainLooper());
 		final Sheet sh = new Sheet(act, th).title("MCP Studio", "Connect HTTP, SSE, JSON & Bridge MCP tool servers");
 		final int[] activeTab = {McpManager.load(act).isEmpty() ? TAB_ADD : TAB_SERVERS};
@@ -92,6 +102,25 @@ final class McpSheetUi {
 		};
 		renderRef[0].run();
 		sh.done("Close").show();
+	}
+
+	static void openUiUxAudit(final Activity act, final VTheme th, final File project, final String fileName, final String content) {
+		try {
+			android.content.Intent intent = new android.content.Intent(act, com.pockide.environment.mcp.ui.McpManagerActivity.class);
+			intent.putExtra(com.pockide.environment.mcp.ui.McpManagerActivity.EXTRA_START_SCREEN,
+					com.pockide.environment.mcp.ui.McpManagerActivity.SCREEN_AUDIT);
+			intent.putExtra(com.pockide.environment.mcp.ui.McpManagerActivity.EXTRA_LIGHT_THEME, th != null && th.light);
+			if (project != null) {
+				intent.putExtra(com.pockide.environment.mcp.ui.McpManagerActivity.EXTRA_PROJECT_DIR, project.getAbsolutePath());
+			}
+			if (fileName != null && !fileName.isEmpty() && content != null && !content.isEmpty()) {
+				intent.putExtra(com.pockide.environment.mcp.ui.McpManagerActivity.EXTRA_AUDIT_FILE_NAME, fileName);
+				intent.putExtra(com.pockide.environment.mcp.ui.McpManagerActivity.EXTRA_AUDIT_FILE_CONTENT, content);
+			}
+			act.startActivity(intent);
+		} catch (Throwable t) {
+			Toast.makeText(act, "Could not open UI/UX Audit: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+		}
 	}
 
 	// ------------------------------------------------------------------ Tab 0: Servers

@@ -1,22 +1,25 @@
 package com.pockide.environment;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.divider.MaterialDivider;
 
 import java.util.List;
 import java.util.Locale;
 
-/** Liquid Glass bottom sheet displaying the active file's Code Outline with live search, filters, and jump-to-line. */
+/** Material 3 XML bottom sheet displaying the active file's Code Outline with live search, filters, and jump-to-line. */
 final class OutlineSheetUi {
 	interface JumpListener {
 		void onJump(int line1Based);
@@ -27,6 +30,7 @@ final class OutlineSheetUi {
 	private static final int INFO = 0xFF60A5FA;
 
 	private final Activity act;
+	private final Context m3Ctx;
 	private final VTheme th;
 	private final String fileName;
 	private final List<CodeOutline.Symbol> symbols;
@@ -35,12 +39,13 @@ final class OutlineSheetUi {
 	private Sheet sheet;
 	private LinearLayout listBox;
 	private TextView countTxt;
-	private TextView[] filterChips;
+	private Chip[] filterChips;
 	private int kindFilter = KIND_ALL;
 	private String query = "";
 
 	private OutlineSheetUi(Activity act, VTheme th, String fileName, List<CodeOutline.Symbol> symbols, JumpListener listener) {
 		this.act = act;
+		this.m3Ctx = M3Ui.themedContext(act);
 		this.th = th;
 		this.fileName = fileName;
 		this.symbols = symbols;
@@ -53,23 +58,11 @@ final class OutlineSheetUi {
 	}
 
 	private int dp(int v) {
-		return (int) (v * act.getResources().getDisplayMetrics().density + 0.5f);
-	}
-
-	private static int alpha(int c, int a) {
-		return (a << 24) | (c & 0x00FFFFFF);
-	}
-
-	private GradientDrawable box(int fill, int radDp, int stroke) {
-		GradientDrawable g = new GradientDrawable();
-		g.setColor(fill);
-		g.setCornerRadius(dp(th.r(radDp)));
-		if (stroke != 0) g.setStroke(Math.max(1, dp(1)), stroke);
-		return g;
+		return M3Ui.dp(act, v);
 	}
 
 	private TextView tv(String t, int sp, int color, boolean bold) {
-		TextView v = new TextView(act);
+		TextView v = new TextView(m3Ctx);
 		v.setText(t);
 		v.setTextSize(sp);
 		v.setTextColor(color);
@@ -77,25 +70,20 @@ final class OutlineSheetUi {
 		return v;
 	}
 
-	private TextView chip(String label, boolean on, View.OnClickListener l) {
-		TextView t = tv(label, 12, on ? th.onAccent : th.fg, on);
-		t.setPadding(dp(11), dp(6), dp(11), dp(6));
-		t.setBackground(box(on ? th.accent : th.surface, 10, on ? 0 : th.border));
-		t.setOnClickListener(l);
-		return t;
-	}
-
 	private void open() {
 		sheet = new Sheet(act, th).title("Code Outline", fileName + " · tap any symbol to jump");
+		View root = M3Ui.inflate(act, R.layout.sheet_outline_m3, null, false);
 
-		EditText search = new EditText(act);
-		search.setHint("Filter classes, functions, fields…");
-		search.setHintTextColor(th.muted);
-		search.setTextColor(th.fg);
-		search.setTextSize(13);
-		search.setSingleLine(true);
-		search.setBackground(box(th.surface, 12, th.border));
-		search.setPadding(dp(12), dp(9), dp(12), dp(9));
+		EditText search = root.findViewById(R.id.outline_search_in);
+		LinearLayout chipsRow = root.findViewById(R.id.outline_chips_row);
+		MaterialDivider div = root.findViewById(R.id.outline_divider);
+		countTxt = root.findViewById(R.id.outline_count_tv);
+		listBox = root.findViewById(R.id.outline_list_box);
+
+		M3Ui.styleInput(m3Ctx, search, th, 12);
+		M3Ui.styleDivider(div, th);
+		countTxt.setTextColor(th.muted);
+
 		search.addTextChangedListener(new TextWatcher() {
 			public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
 			public void onTextChanged(CharSequence s, int a, int b, int c) {
@@ -104,18 +92,13 @@ final class OutlineSheetUi {
 			}
 			public void afterTextChanged(Editable e) {}
 		});
-		sheet.add(search, 2);
 
-		HorizontalScrollView hsv = new HorizontalScrollView(act);
-		hsv.setHorizontalScrollBarEnabled(false);
-		LinearLayout row = new LinearLayout(act);
-		row.setGravity(Gravity.CENTER_VERTICAL);
 		int[] kinds = {KIND_ALL, CodeOutline.KIND_TYPE, CodeOutline.KIND_FUNC, CodeOutline.KIND_FIELD};
 		String[] labels = {"All", "Types", "Functions", "Fields / IDs"};
-		filterChips = new TextView[kinds.length];
+		filterChips = new Chip[kinds.length];
 		for (int i = 0; i < kinds.length; i++) {
 			final int k = kinds[i];
-			TextView c = chip(labels[i], kindFilter == k, v -> {
+			Chip c = M3Ui.makeChip(act, th, labels[i], kindFilter == k, v -> {
 				kindFilter = k;
 				styleChips(kinds);
 				render();
@@ -123,29 +106,16 @@ final class OutlineSheetUi {
 			filterChips[i] = c;
 			LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
 			lp.rightMargin = dp(6);
-			row.addView(c, lp);
+			chipsRow.addView(c, lp);
 		}
-		hsv.addView(row);
-		sheet.add(hsv, 8);
-
-		countTxt = tv("", 11, th.muted, false);
-		countTxt.setPadding(dp(2), dp(8), dp(2), dp(4));
-		sheet.add(countTxt, 0);
-
-		listBox = new LinearLayout(act);
-		listBox.setOrientation(LinearLayout.VERTICAL);
-		sheet.add(listBox, 2);
 
 		render();
-		sheet.done("Close").show();
+		sheet.add(root, 4).done("Close").show();
 	}
 
 	private void styleChips(int[] kinds) {
 		for (int i = 0; i < filterChips.length; i++) {
-			boolean on = kindFilter == kinds[i];
-			filterChips[i].setTextColor(on ? th.onAccent : th.fg);
-			filterChips[i].setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-			filterChips[i].setBackground(box(on ? th.accent : th.surface, 10, on ? 0 : th.border));
+			M3Ui.styleChip(act, filterChips[i], th, kindFilter == kinds[i]);
 		}
 	}
 
@@ -159,18 +129,24 @@ final class OutlineSheetUi {
 				if (!hay.contains(query)) continue;
 			}
 			shown++;
-			LinearLayout row = new LinearLayout(act);
+			MaterialCardView cardView = new MaterialCardView(m3Ctx);
+			M3Ui.styleCard(m3Ctx, cardView, th, 12, false);
+
+			LinearLayout row = new LinearLayout(m3Ctx);
 			row.setGravity(Gravity.CENTER_VERTICAL);
-			row.setPadding(dp(10 + Math.min(3, s.depth) * 12), dp(9), dp(12), dp(9));
-			row.setBackground(box(th.surface, 12, th.border));
+			row.setMinimumHeight(dp(48));
+			row.setPadding(dp(10 + Math.min(3, s.depth) * 12), dp(10), dp(12), dp(10));
 
 			int color = s.kind == CodeOutline.KIND_TYPE ? th.accent : s.kind == CodeOutline.KIND_FUNC ? GREEN : INFO;
 			TextView b = tv(s.badge(), 11, color, true);
 			b.setGravity(Gravity.CENTER);
-			b.setBackground(box(alpha(color, 0x24), 6, 0));
-			row.addView(b, new LinearLayout.LayoutParams(dp(22), dp(22)));
+			android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+			bg.setColor(M3Ui.alpha(color, 0x24));
+			bg.setCornerRadius(dp(6));
+			b.setBackground(bg);
+			row.addView(b, new LinearLayout.LayoutParams(dp(24), dp(24)));
 
-			LinearLayout mid = new LinearLayout(act);
+			LinearLayout mid = new LinearLayout(m3Ctx);
 			mid.setOrientation(LinearLayout.VERTICAL);
 			mid.setPadding(dp(10), 0, dp(8), 0);
 			TextView name = tv(s.name, 13, th.fg, s.kind == CodeOutline.KIND_TYPE);
@@ -187,14 +163,15 @@ final class OutlineSheetUi {
 			ln.setTypeface(Typeface.MONOSPACE);
 			row.addView(ln);
 
-			row.setOnClickListener(v -> {
+			cardView.addView(row);
+			cardView.setOnClickListener(v -> {
 				sheet.dismiss();
 				if (listener != null) listener.onJump(s.line);
 			});
 
 			LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
 			lp.bottomMargin = dp(6);
-			listBox.addView(row, lp);
+			listBox.addView(cardView, lp);
 		}
 		countTxt.setText(shown + " symbol" + (shown == 1 ? "" : "s"));
 		if (shown == 0) {

@@ -22,6 +22,10 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.materialswitch.MaterialSwitch;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -306,6 +310,7 @@ final class ComposePreviewUi {
 	static void show(final Activity act, final VTheme th, final String fileName,
 					 final String initialKt, final SourceUpdateListener listener) {
 		final float d = act.getResources().getDisplayMetrics().density;
+		final View root = M3Ui.inflate(act, R.layout.sheet_compose_preview_m3, null, false);
 		final Sheet sh = new Sheet(act, th).title("Compose UI Preview",
 				fileName + "  ·  Tap elements to inspect & edit");
 
@@ -315,40 +320,16 @@ final class ComposePreviewUi {
 		final int[] selectedFunc = {0};
 		final CompNode[] selectedNode = {null};
 
-		final HorizontalScrollView funcStrip = new HorizontalScrollView(act);
-		funcStrip.setHorizontalScrollBarEnabled(false);
-		final LinearLayout funcRow = new LinearLayout(act);
-		funcStrip.addView(funcRow);
-		sh.add(funcStrip, 4);
+		final LinearLayout funcRow = root.findViewById(R.id.compose_func_row);
+		final LinearLayout ctrlRow = root.findViewById(R.id.compose_ctrl_row);
 
-		// Controls row: viewport & theme
-		HorizontalScrollView ctrlScroll = new HorizontalScrollView(act);
-		ctrlScroll.setHorizontalScrollBarEnabled(false);
-		final LinearLayout ctrlRow = new LinearLayout(act);
-		ctrlRow.setGravity(Gravity.CENTER_VERTICAL);
-		ctrlScroll.addView(ctrlRow);
-		sh.add(ctrlScroll, 4);
+		MaterialCardView stageCard = root.findViewById(R.id.compose_stage_card);
+		M3Ui.styleElevatedCard(act, stageCard, th, 16);
+		final FrameLayout stage = root.findViewById(R.id.compose_stage);
 
-		// Preview stage
-		final FrameLayout stage = new FrameLayout(act);
-		stage.setPadding((int) (10 * d), (int) (10 * d), (int) (10 * d), (int) (10 * d));
-		GradientDrawable stageBg = new GradientDrawable();
-		stageBg.setColor(VTheme.blend(th.bg, th.surface, 0.5f));
-		stageBg.setCornerRadius(16 * d);
-		stageBg.setStroke(Math.max(1, (int) d), th.border);
-		stage.setBackground(stageBg);
-		sh.add(stage, 6);
-
-		// Inspector card
-		final LinearLayout inspector = new LinearLayout(act);
-		inspector.setOrientation(LinearLayout.VERTICAL);
-		inspector.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
-		GradientDrawable inspBg = new GradientDrawable();
-		inspBg.setColor(th.surface);
-		inspBg.setCornerRadius(14 * d);
-		inspBg.setStroke(Math.max(1, (int) d), th.border);
-		inspector.setBackground(inspBg);
-		sh.add(inspector, 6);
+		MaterialCardView inspCard = root.findViewById(R.id.compose_inspector_card);
+		M3Ui.styleCard(act, inspCard, th, 16, false);
+		final LinearLayout inspector = root.findViewById(R.id.compose_inspector);
 
 		final Runnable[] renderAll = {null};
 		final Runnable[] rebuildControls = {null};
@@ -398,19 +379,24 @@ final class ComposePreviewUi {
 			nrlp.topMargin = (int) (6 * d);
 			inspector.addView(numRow, nrlp);
 
-			final CheckBox fillCb = new CheckBox(act);
-			fillCb.setText("Modifier.fillMaxWidth()");
-			fillCb.setTextColor(th.fg);
-			fillCb.setChecked(node.fillWidth);
-			fillCb.setMinimumHeight((int) (48 * d));
-			inspector.addView(fillCb);
+			final MaterialSwitch fillSw = new MaterialSwitch(M3Ui.themedContext(act));
+			fillSw.setText("Modifier.fillMaxWidth()");
+			fillSw.setChecked(node.fillWidth);
+			fillSw.setMinimumHeight((int) (48 * d));
+			M3Ui.styleSwitch(fillSw, th);
+			LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(-1, -2);
+			swLp.topMargin = (int) (6 * d);
+			inspector.addView(fillSw, swLp);
 
-			TextView applyBtn = chip(act, th, d, "Apply edit to Kotlin", true);
+			MaterialButton applyBtn = new MaterialButton(M3Ui.themedContext(act));
+			applyBtn.setText("Apply edit to Kotlin");
+			applyBtn.setMinimumHeight((int) (48 * d));
+			M3Ui.styleFilledButton(applyBtn, th, false);
 			applyBtn.setOnClickListener(v -> {
 				int pVal = parseIntSafe(padIn.getText().toString().trim(), -1);
 				int fVal = parseIntSafe(fontIn.getText().toString().trim(), -1);
 				String newTxt = textIn.getParent() != null ? textIn.getText().toString() : node.text;
-				String updated = applyEdit(currentSrc[0], node, newTxt, pVal, fVal, fillCb.isChecked());
+				String updated = applyEdit(currentSrc[0], node, newTxt, pVal, fVal, fillSw.isChecked());
 				if (!updated.equals(currentSrc[0])) {
 					currentSrc[0] = updated;
 					if (listener != null) listener.onApply(updated);
@@ -510,7 +496,7 @@ final class ComposePreviewUi {
 
 		rebuildControls[0].run();
 		renderAll[0].run();
-		sh.done("Close").show();
+		sh.add(root, 2).done("Close").show();
 	}
 
 	static View renderNode(final Context ctx, final CompNode n, float d,

@@ -5,26 +5,25 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.divider.MaterialDivider;
+
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 /**
- * Split-pane Diff Viewer & File Compare tool.
+ * Material 3 XML Split-pane Diff Viewer & File Compare tool.
  * Computes line-level LCS diffs between the active buffer and another project file,
- * saved disk state, or Git HEAD, supports Split / Unified views, hunk navigation,
- * unified diff copy, and applying changes back to the active editor.
+ * saved disk state, or Git HEAD, supports Split / Unified views, unified diff copy,
+ * and applying changes back to the active editor.
  */
 final class DiffViewerUi {
 
@@ -63,7 +62,6 @@ final class DiffViewerUi {
 		int m = b.length;
 		DiffSummary sum = new DiffSummary();
 
-		// Guard extreme files by collapsing identical prefix/suffix before DP
 		int pref = 0;
 		while (pref < n && pref < m && a[pref].equals(b[pref])) pref++;
 		int suf = 0;
@@ -164,10 +162,10 @@ final class DiffViewerUi {
 
 	static void show(final Activity act, final VTheme th, final File projectDir,
 					 final File activeFile, final String activeText, final ApplyLeft onApplyToActive) {
+		final Context m3 = M3Ui.themedContext(act);
 		final float d = act.getResources().getDisplayMetrics().density;
 		final String activeName = activeFile != null ? Fs.rel(projectDir, activeFile) : "Active Buffer";
 
-		// Initial right target: Git HEAD if different, else disk saved version, else prompt to pick file
 		String headText = null;
 		if (projectDir != null && activeFile != null && LocalGit.isRepo(projectDir)) {
 			try {
@@ -182,66 +180,57 @@ final class DiffViewerUi {
 		final String[] rightTitle = {headText != null ? activeName + " (Git HEAD)" : (activeFile != null ? activeName + " (Saved)" : "Empty")};
 		final String[] rightSrc = {headText != null ? headText : (activeFile != null && activeFile.isFile() ? Fs.read(activeFile) : "")};
 		final boolean[] splitMode = {true};
-		final int[] hunkCursor = {0};
 
 		final Sheet sh = new Sheet(act, th).title("Diff & File Compare",
 				"Split or unified comparison across files, saved disk, and Git HEAD");
 
-		final TextView statsTv = label(act, "", 12, th.accent, true);
-		sh.add(statsTv, 4);
+		View root = M3Ui.inflate(act, R.layout.sheet_diff_viewer_m3, null, false);
+		MaterialCardView statsCard = root.findViewById(R.id.dv_stats_card);
+		final TextView statsTv = root.findViewById(R.id.dv_stats_tv);
+		final LinearLayout ctrlRow = root.findViewById(R.id.dv_ctrl_row);
+		MaterialDivider div = root.findViewById(R.id.dv_divider);
+		MaterialCardView diffCard = root.findViewById(R.id.dv_diff_card);
+		final LinearLayout diffContainer = root.findViewById(R.id.dv_diff_container);
 
-		HorizontalScrollView ctrlScroll = new HorizontalScrollView(act);
-		ctrlScroll.setHorizontalScrollBarEnabled(false);
-		final LinearLayout ctrlRow = new LinearLayout(act);
-		ctrlScroll.addView(ctrlRow);
-		sh.add(ctrlScroll, 4);
+		M3Ui.styleElevatedCard(m3, statsCard, th, 12);
+		statsTv.setTextColor(th.accent);
+		M3Ui.styleDivider(div, th);
+		M3Ui.styleCard(m3, diffCard, th, 12, false);
 
-		final LinearLayout diffContainer = new LinearLayout(act);
-		diffContainer.setOrientation(LinearLayout.VERTICAL);
-		sh.add(diffContainer, 6);
-
-		final DiffSummary[] currentSum = {null};
 		final Runnable[] renderDiff = {null};
-
 		renderDiff[0] = () -> {
 			ctrlRow.removeAllViews();
 			diffContainer.removeAllViews();
 			DiffSummary sum = diff(leftSrc[0], rightSrc[0]);
-			currentSum[0] = sum;
 			statsTv.setText(leftTitle[0] + "  ⇄  " + rightTitle[0] + "   ·   +" + sum.added + " / -" + sum.removed
 					+ " (" + sum.hunkStarts.size() + " hunk" + (sum.hunkStarts.size() == 1 ? "" : "s") + ")");
 
-			TextView modeBtn = chip(act, th, d, splitMode[0] ? "Split Pane" : "Unified", true);
-			modeBtn.setOnClickListener(v -> {
+			LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+			lp.rightMargin = (int) (6 * d);
+
+			Chip modeBtn = M3Ui.makeChip(act, th, splitMode[0] ? "Split Pane" : "Unified", true, v -> {
 				splitMode[0] = !splitMode[0];
 				renderDiff[0].run();
 			});
-			LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-			lp.rightMargin = (int) (6 * d);
 			ctrlRow.addView(modeBtn, lp);
 
-			TextView pickBtn = chip(act, th, d, "Compare File…", false);
-			pickBtn.setOnClickListener(v -> pickProjectFile(act, th, projectDir, chosen -> {
+			Chip pickBtn = M3Ui.makeChip(act, th, "Compare File…", false, v -> pickProjectFile(act, th, projectDir, chosen -> {
 				rightTitle[0] = Fs.rel(projectDir, chosen);
 				rightSrc[0] = Fs.read(chosen);
-				hunkCursor[0] = 0;
 				renderDiff[0].run();
 			}));
 			ctrlRow.addView(pickBtn, lp);
 
 			if (projectDir != null && activeFile != null) {
-				TextView diskBtn = chip(act, th, d, "vs Disk", false);
-				diskBtn.setOnClickListener(v -> {
+				Chip diskBtn = M3Ui.makeChip(act, th, "vs Disk", false, v -> {
 					rightTitle[0] = activeName + " (Saved)";
 					rightSrc[0] = activeFile.isFile() ? Fs.read(activeFile) : "";
-					hunkCursor[0] = 0;
 					renderDiff[0].run();
 				});
 				ctrlRow.addView(diskBtn, lp);
 			}
 
-			TextView swapBtn = chip(act, th, d, "Swap ⇄", false);
-			swapBtn.setOnClickListener(v -> {
+			Chip swapBtn = M3Ui.makeChip(act, th, "Swap ⇄", false, v -> {
 				String tt = leftTitle[0];
 				leftTitle[0] = rightTitle[0];
 				rightTitle[0] = tt;
@@ -252,8 +241,7 @@ final class DiffViewerUi {
 			});
 			ctrlRow.addView(swapBtn, lp);
 
-			TextView copyBtn = chip(act, th, d, "Copy Patch", false);
-			copyBtn.setOnClickListener(v -> {
+			Chip copyBtn = M3Ui.makeChip(act, th, "Copy Patch", false, v -> {
 				ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
 				if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("diff", toUnifiedText(leftTitle[0], rightTitle[0], sum)));
 				Toast.makeText(act, "Unified diff copied", Toast.LENGTH_SHORT).show();
@@ -261,8 +249,8 @@ final class DiffViewerUi {
 			ctrlRow.addView(copyBtn);
 
 			if (sum.hunkStarts.isEmpty()) {
-				TextView identical = label(act, "Files are identical — 0 differences.", 13, th.muted, false);
-				identical.setPadding((int) (8 * d), (int) (18 * d), (int) (8 * d), (int) (18 * d));
+				TextView identical = label(m3, "Files are identical — 0 differences.", 13, th.muted, false);
+				identical.setPadding((int) (14 * d), (int) (18 * d), (int) (14 * d), (int) (18 * d));
 				diffContainer.addView(identical);
 				return;
 			}
@@ -275,27 +263,27 @@ final class DiffViewerUi {
 			for (int r = 0; r < maxRows; r++) {
 				DiffRow row = sum.rows.get(r);
 				if (splitMode[0]) {
-					LinearLayout splitRow = new LinearLayout(act);
+					LinearLayout splitRow = new LinearLayout(m3);
 					splitRow.setOrientation(LinearLayout.HORIZONTAL);
 					int lBg = row.type == DEL ? delBg : (row.type == MOD ? modBg : 0);
 					int rBg = row.type == ADD ? addBg : (row.type == MOD ? modBg : 0);
-					splitRow.addView(cell(act, th, d, row.leftLine, row.leftText, lBg),
+					splitRow.addView(cell(m3, th, d, row.leftLine, row.leftText, lBg),
 							new LinearLayout.LayoutParams(0, -2, 1f));
-					View mid = new View(act);
+					View mid = new View(m3);
 					mid.setBackgroundColor(th.border);
 					splitRow.addView(mid, new LinearLayout.LayoutParams(Math.max(1, (int) d), -1));
-					splitRow.addView(cell(act, th, d, row.rightLine, row.rightText, rBg),
+					splitRow.addView(cell(m3, th, d, row.rightLine, row.rightText, rBg),
 							new LinearLayout.LayoutParams(0, -2, 1f));
 					diffContainer.addView(splitRow);
 				} else {
 					if (row.type == SAME) {
-						diffContainer.addView(cell(act, th, d, row.leftLine, "  " + row.leftText, 0));
+						diffContainer.addView(cell(m3, th, d, row.leftLine, "  " + row.leftText, 0));
 					} else {
 						if (row.type == DEL || row.type == MOD) {
-							diffContainer.addView(cell(act, th, d, row.leftLine, "- " + row.leftText, delBg));
+							diffContainer.addView(cell(m3, th, d, row.leftLine, "- " + row.leftText, delBg));
 						}
 						if (row.type == ADD || row.type == MOD) {
-							diffContainer.addView(cell(act, th, d, row.rightLine, "+ " + row.rightText, addBg));
+							diffContainer.addView(cell(m3, th, d, row.rightLine, "+ " + row.rightText, addBg));
 						}
 					}
 				}
@@ -303,6 +291,7 @@ final class DiffViewerUi {
 		};
 
 		renderDiff[0].run();
+		sh.add(root, 4);
 		if (onApplyToActive != null) {
 			sh.buttons("Close", "Take Right -> Editor", () -> {
 				onApplyToActive.onApply(rightSrc[0]);
@@ -361,18 +350,5 @@ final class DiffViewerUi {
 		tv.setTextColor(color);
 		if (bold) tv.setTypeface(Typeface.DEFAULT_BOLD);
 		return tv;
-	}
-
-	private static TextView chip(Context c, VTheme th, float d, String txt, boolean active) {
-		TextView b = label(c, txt, 12, active ? th.accent : th.fg, true);
-		b.setGravity(Gravity.CENTER);
-		b.setMinimumHeight((int) (48 * d));
-		b.setPadding((int) (12 * d), (int) (8 * d), (int) (12 * d), (int) (8 * d));
-		GradientDrawable g = new GradientDrawable();
-		g.setColor(active ? ((0x22 << 24) | (th.accent & 0x00FFFFFF)) : th.surface);
-		g.setCornerRadius(14 * d);
-		g.setStroke(Math.max(1, (int) d), active ? th.accent : th.border);
-		b.setBackground(g);
-		return b;
 	}
 }

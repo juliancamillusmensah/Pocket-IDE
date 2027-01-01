@@ -62,6 +62,7 @@ android {
   }
   buildFeatures {
     buildConfig = true
+    viewBinding = true
   }
   // The on-device build runs libaapt2.so straight from nativeLibraryDir,
   // so the native libs must be extracted at install time.
@@ -95,6 +96,12 @@ dependencies {
   implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar"))))
   implementation(libs.androidx.appcompat)
   implementation(libs.material)
+  implementation(libs.androidx.recyclerview)
+  implementation(libs.androidx.constraintlayout)
+  implementation(libs.androidx.work.runtime)
+  implementation(libs.okhttp)
+  implementation(libs.androidx.room.runtime)
+  annotationProcessor(libs.androidx.room.compiler)
 
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

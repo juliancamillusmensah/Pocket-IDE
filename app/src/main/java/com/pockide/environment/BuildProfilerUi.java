@@ -7,18 +7,23 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * Build Performance Profiler & step timing breakdown.
+ * Material 3 XML Build Performance Profiler & step timing breakdown.
  * Computes proportional per-step durations from GitHubBuild.Task timestamps,
  * diagnoses the slowest bottleneck step with actionable tips, and persists the
  * last 10 build profiles locally.
@@ -163,82 +168,162 @@ final class BuildProfilerUi {
 		return list;
 	}
 
-	/** Compact inline card for VCodeApp.renderBuildRun. */
+	/** Compact Material 3 inline card for VCodeApp.renderBuildRun. */
 	static View renderInlineSummary(Activity act, VTheme th, List<GitHubBuild.Task> tasks, Runnable onOpenFull) {
+		Context m3 = M3Ui.themedContext(act);
 		float d = act.getResources().getDisplayMetrics().density;
 		BuildProfile bp = analyze(tasks, System.currentTimeMillis(), true, "Current Build");
-		LinearLayout card = new LinearLayout(act);
+
+		MaterialCardView cardView = new MaterialCardView(m3);
+		M3Ui.styleCard(m3, cardView, th, 12, false);
+
+		LinearLayout card = new LinearLayout(m3);
 		card.setOrientation(LinearLayout.VERTICAL);
 		card.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
-		GradientDrawable g = new GradientDrawable();
-		g.setColor(th.surface);
-		g.setCornerRadius(12 * d);
-		g.setStroke(Math.max(1, (int) d), th.border);
-		card.setBackground(g);
 
-		LinearLayout hdr = new LinearLayout(act);
+		LinearLayout hdr = new LinearLayout(m3);
 		hdr.setGravity(Gravity.CENTER_VERTICAL);
-		hdr.addView(txt(act, "Build Profiler  ·  " + fmtMs(bp.totalMs), 12.5f, th.accent, true),
+		hdr.addView(txt(m3, "Build Profiler  ·  " + fmtMs(bp.totalMs), 12.5f, th.accent, true),
 				new LinearLayout.LayoutParams(0, -2, 1f));
-		TextView openBtn = txt(act, "Details ›", 12, th.accent, true);
-		openBtn.setMinimumHeight((int) (40 * d));
-		openBtn.setGravity(Gravity.CENTER);
+		MaterialButton openBtn = new MaterialButton(m3);
+		openBtn.setText("Details ›");
+		openBtn.setTextSize(11.5f);
+		openBtn.setMinimumHeight((int) (48 * d));
+		openBtn.setMinHeight((int) (48 * d));
+		M3Ui.styleTonalButton(openBtn, th);
 		if (onOpenFull != null) openBtn.setOnClickListener(v -> onOpenFull.run());
 		hdr.addView(openBtn);
 		card.addView(hdr);
 
 		for (StepTiming st : bp.steps) {
-			card.addView(stepBarRow(act, th, d, st));
+			card.addView(stepBarRow(m3, th, d, st));
 		}
-		TextView tip = txt(act, bottleneckHint(bp.slowestStep()), 11, th.muted, false);
+		TextView tip = txt(m3, bottleneckHint(bp.slowestStep()), 11, th.muted, false);
 		tip.setPadding(0, (int) (6 * d), 0, 0);
 		card.addView(tip);
-		return card;
+		cardView.addView(card);
+		return cardView;
+	}
+
+	/** Compact Material 3 incremental cache hit summary card with HIT/REBUILT step pills and 1-tap Clear Cache. */
+	static View renderCacheSummaryCard(Activity act, VTheme th, String summary,
+									   List<BuildCache.StepCacheEvent> events,
+									   final File binDir, final Runnable onCleared) {
+		Context m3 = M3Ui.themedContext(act);
+		float d = act.getResources().getDisplayMetrics().density;
+
+		MaterialCardView cardView = new MaterialCardView(m3);
+		M3Ui.styleCard(m3, cardView, th, 12, false);
+
+		LinearLayout card = new LinearLayout(m3);
+		card.setOrientation(LinearLayout.VERTICAL);
+		card.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
+
+		LinearLayout hdr = new LinearLayout(m3);
+		hdr.setGravity(Gravity.CENTER_VERTICAL);
+		String label = (summary == null || summary.isEmpty())
+				? BuildCache.formatSummary(events, binDir)
+				: summary;
+		final TextView summaryTv = txt(m3, label, 12.5f, th.fg, true);
+		hdr.addView(summaryTv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+		MaterialButton clearBtn = new MaterialButton(m3, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+		clearBtn.setText("Clear Cache");
+		clearBtn.setTextSize(11.5f);
+		clearBtn.setMinimumHeight((int) (48 * d));
+		clearBtn.setMinHeight((int) (48 * d));
+		M3Ui.styleOutlinedButton(clearBtn, th);
+		clearBtn.setOnClickListener(v -> {
+			if (binDir != null) {
+				BuildCache.clearAll(binDir);
+				summaryTv.setText("Cache cleared · 0 B");
+			}
+			if (onCleared != null) onCleared.run();
+		});
+		hdr.addView(clearBtn);
+		card.addView(hdr);
+
+		if (events != null && !events.isEmpty()) {
+			HorizontalScrollView hsv = new HorizontalScrollView(m3);
+			hsv.setHorizontalScrollBarEnabled(false);
+			LinearLayout row = new LinearLayout(m3);
+			row.setOrientation(LinearLayout.HORIZONTAL);
+			row.setPadding(0, (int) (4 * d), 0, 0);
+			for (BuildCache.StepCacheEvent ev : events) {
+				TextView pill = txt(m3, (ev.hit ? "HIT · " : "REBUILT · ") + ev.stepName, 10.5f,
+						ev.hit ? 0xFF34D399 : 0xFFF59E0B, true);
+				pill.setPadding((int) (8 * d), (int) (4 * d), (int) (8 * d), (int) (4 * d));
+				GradientDrawable pg = new GradientDrawable();
+				int col = ev.hit ? 0xFF34D399 : 0xFFF59E0B;
+				pg.setColor((col & 0x00FFFFFF) | 0x22000000);
+				pg.setCornerRadius(10 * d);
+				pg.setStroke(Math.max(1, (int) d), (col & 0x00FFFFFF) | 0x66000000);
+				pill.setBackground(pg);
+				LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+				lp.rightMargin = (int) (6 * d);
+				row.addView(pill, lp);
+			}
+			hsv.addView(row);
+			card.addView(hsv);
+		}
+		cardView.addView(card);
+		return cardView;
 	}
 
 	static void show(Activity act, VTheme th, List<GitHubBuild.Task> liveTasks, boolean ok, String label) {
+		Context m3 = M3Ui.themedContext(act);
 		float d = act.getResources().getDisplayMetrics().density;
 		Sheet sh = new Sheet(act, th).title("Build Performance Profiler",
 				"Step timing breakdown & recent build history");
 
+		View root = M3Ui.inflate(act, R.layout.sheet_build_profiler_m3, null, false);
+		MaterialCardView currentCard = root.findViewById(R.id.profiler_current_card);
+		TextView currentTitle = root.findViewById(R.id.profiler_current_title);
+		LinearLayout currentSteps = root.findViewById(R.id.profiler_current_steps);
+		TextView currentTip = root.findViewById(R.id.profiler_current_tip);
+		TextView historyLabel = root.findViewById(R.id.profiler_history_label);
+		LinearLayout historyBox = root.findViewById(R.id.profiler_history_box);
+
 		BuildProfile current = analyze(liveTasks, System.currentTimeMillis(), ok, label);
 		if (!current.steps.isEmpty()) {
-			sh.label("Active / Latest Build  (" + fmtMs(current.totalMs) + ")");
-			LinearLayout box = new LinearLayout(act);
-			box.setOrientation(LinearLayout.VERTICAL);
-			for (StepTiming st : current.steps) box.addView(stepBarRow(act, th, d, st));
-			TextView tip = txt(act, bottleneckHint(current.slowestStep()), 12, th.accent, false);
-			tip.setPadding(0, (int) (8 * d), 0, (int) (4 * d));
-			box.addView(tip);
-			sh.add(box, 6);
+			currentCard.setVisibility(View.VISIBLE);
+			M3Ui.styleElevatedCard(m3, currentCard, th, 14);
+			currentTitle.setText("Active / Latest Build  (" + fmtMs(current.totalMs) + ")");
+			currentTitle.setTextColor(th.accent);
+			for (StepTiming st : current.steps) currentSteps.addView(stepBarRow(m3, th, d, st));
+			currentTip.setText(bottleneckHint(current.slowestStep()));
+			currentTip.setTextColor(th.accent);
 		}
 
 		ArrayList<BuildProfile> history = loadHistory(act);
-		sh.label("Recent Builds (" + history.size() + ")");
+		historyLabel.setText("Recent Builds (" + history.size() + ")");
+		historyLabel.setTextColor(th.fg);
 		if (history.isEmpty()) {
-			sh.add(txt(act, "No recorded builds yet. Local or Cloud APK builds automatically log timings here.",
-					12.5f, th.muted, false), 6);
+			historyBox.addView(txt(m3, "No recorded builds yet. Local or Cloud APK builds automatically log timings here.",
+					12.5f, th.muted, false));
 		} else {
 			for (BuildProfile hp : history) {
-				LinearLayout row = new LinearLayout(act);
+				MaterialCardView rowCard = new MaterialCardView(m3);
+				M3Ui.styleCard(m3, rowCard, th, 12, false);
+				LinearLayout row = new LinearLayout(m3);
 				row.setOrientation(LinearLayout.VERTICAL);
 				row.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
-				GradientDrawable bg = new GradientDrawable();
-				bg.setColor(th.surface);
-				bg.setCornerRadius(12 * d);
-				bg.setStroke(Math.max(1, (int) d), th.border);
-				row.setBackground(bg);
 
-				LinearLayout top = new LinearLayout(act);
-				top.addView(txt(act, (hp.ok ? "✓ " : "✕ ") + hp.label, 13, hp.ok ? 0xFF4ADE80 : th.error, true),
+				LinearLayout top = new LinearLayout(m3);
+				top.addView(txt(m3, (hp.ok ? "✓ " : "✕ ") + hp.label, 13, hp.ok ? 0xFF4ADE80 : th.error, true),
 						new LinearLayout.LayoutParams(0, -2, 1f));
-				top.addView(txt(act, fmtMs(hp.totalMs), 12, th.fg, true));
+				top.addView(txt(m3, fmtMs(hp.totalMs), 12, th.fg, true));
 				row.addView(top);
-				for (StepTiming st : hp.steps) row.addView(stepBarRow(act, th, d, st));
-				sh.add(row, 6);
+				for (StepTiming st : hp.steps) row.addView(stepBarRow(m3, th, d, st));
+
+				rowCard.addView(row);
+				LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+				lp.bottomMargin = (int) (8 * d);
+				historyBox.addView(rowCard, lp);
 			}
 		}
-		sh.done("Close").show();
+
+		sh.add(root, 4).done("Close").show();
 	}
 
 	private static LinearLayout stepBarRow(Context c, VTheme th, float d, StepTiming st) {

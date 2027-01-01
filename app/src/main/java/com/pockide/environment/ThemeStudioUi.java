@@ -1,23 +1,27 @@
 package com.pockide.environment;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.EditText;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 
 import java.io.File;
 import java.util.Locale;
 
 /**
- * Live Material 3 Theme & Color Palette Studio.
+ * Material 3 XML Live Theme & Color Palette Studio.
  * Preview Light & Dark cards, verify WCAG contrast ratios, and export colors.xml or Compose Color.kt.
  */
 final class ThemeStudioUi {
@@ -92,50 +96,66 @@ final class ThemeStudioUi {
 	}
 
 	static void show(final Activity act, final VTheme th, final File project, final Runnable onExported) {
+		final Context m3 = M3Ui.themedContext(act);
 		final Sheet sh = new Sheet(act, th).title("Material 3 Theme Studio", "Live palette preview, WCAG contrast & XML/Compose export");
+		View root = M3Ui.inflate(act, R.layout.sheet_theme_studio_m3, null, false);
 
-		final EditText pIn = input(act, th, "Primary (#6366F1)", "#6366F1");
-		final EditText sIn = input(act, th, "Secondary (#8B5CF6)", "#8B5CF6");
-		final EditText tIn = input(act, th, "Tertiary (#06B6D4)", "#06B6D4");
+		MaterialCardView darkCard = root.findViewById(R.id.ts_dark_card);
+		MaterialCardView lightCard = root.findViewById(R.id.ts_light_card);
+		final LinearLayout darkPills = root.findViewById(R.id.ts_dark_pills);
+		final LinearLayout lightPills = root.findViewById(R.id.ts_light_pills);
+		final TextView contrastTv = root.findViewById(R.id.ts_contrast_tv);
+		LinearLayout palRow = root.findViewById(R.id.ts_palette_row);
+		MaterialCardView seedsCard = root.findViewById(R.id.ts_seeds_card);
+		TextView pLbl = root.findViewById(R.id.ts_primary_lbl);
+		TextView sLbl = root.findViewById(R.id.ts_secondary_lbl);
+		TextView tLbl = root.findViewById(R.id.ts_tertiary_lbl);
+		final EditText pIn = root.findViewById(R.id.ts_primary_in);
+		final EditText sIn = root.findViewById(R.id.ts_secondary_in);
+		final EditText tIn = root.findViewById(R.id.ts_tertiary_in);
+		MaterialButton expXmlBtn = root.findViewById(R.id.ts_export_xml_btn);
+		MaterialButton expKtBtn = root.findViewById(R.id.ts_export_compose_btn);
 
-		// Live side-by-side Dark / Light preview cards
-		LinearLayout prevRow = new LinearLayout(act);
-		final LinearLayout darkCard = previewCard(act, "DARK", 0xFF0F1117, 0xFFF1F5F9);
-		final LinearLayout lightCard = previewCard(act, "LIGHT", 0xFFF8FAFC, 0xFF0F172A);
-		LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, -2, 1f);
-		prevRow.addView(darkCard, half);
-		LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, -2, 1f);
-		half2.leftMargin = dp(act, 10);
-		prevRow.addView(lightCard, half2);
-		sh.add(prevRow, 8);
+		M3Ui.styleCard(m3, darkCard, th, 14, false);
+		darkCard.setCardBackgroundColor(0xFF0F1117);
+		darkCard.setStrokeColor(0x44888888);
+		M3Ui.styleCard(m3, lightCard, th, 14, false);
+		lightCard.setCardBackgroundColor(0xFFF8FAFC);
+		lightCard.setStrokeColor(0x44888888);
+		M3Ui.styleCard(m3, seedsCard, th, 14, false);
 
-		final TextView contrastTv = new TextView(act);
-		contrastTv.setTextSize(12);
-		contrastTv.setTypeface(Typeface.DEFAULT_BOLD);
-		sh.add(contrastTv, 8);
+		pLbl.setTextColor(th.accent);
+		sLbl.setTextColor(th.accent);
+		tLbl.setTextColor(th.accent);
+		M3Ui.styleInput(m3, pIn, th, 12);
+		M3Ui.styleInput(m3, sIn, th, 12);
+		M3Ui.styleInput(m3, tIn, th, 12);
+		M3Ui.styleTonalButton(expXmlBtn, th);
+		M3Ui.styleFilledButton(expKtBtn, th);
+
+		initPills(act, darkPills);
+		initPills(act, lightPills);
 
 		final Runnable refresh = () -> {
 			int p = parseHex(pIn.getText().toString(), 0xFF6366F1);
 			int s = parseHex(sIn.getText().toString(), 0xFF8B5CF6);
 			int t = parseHex(tIn.getText().toString(), 0xFF60A5FA);
-			paintCardButtons(act, darkCard, p, s, t);
-			paintCardButtons(act, lightCard, p, s, t);
+			paintCardButtons(act, darkPills, p, s, t);
+			paintCardButtons(act, lightPills, p, s, t);
 			double rWhite = contrastRatio(Color.WHITE, p);
 			String grade = rWhite >= 4.5 ? "AA PASS" : rWhite >= 3.0 ? "AA Large" : "Low contrast";
 			contrastTv.setTextColor(rWhite >= 4.5 ? 0xFF4ADE80 : rWhite >= 3.0 ? th.warn : th.error);
 			contrastTv.setText(String.format(Locale.US, "White text on Primary contrast: %.2f:1 · %s", rWhite, grade));
 		};
 
-		// Preset swatches
-		HorizontalScrollView hsv = new HorizontalScrollView(act);
-		hsv.setHorizontalScrollBarEnabled(false);
-		LinearLayout palRow = new LinearLayout(act);
 		for (final String[] pal : PALETTES) {
-			TextView chip = new TextView(act);
+			TextView chip = new TextView(m3);
 			chip.setText(pal[0]);
 			chip.setTextSize(12);
 			chip.setTextColor(Color.WHITE);
 			chip.setTypeface(Typeface.DEFAULT_BOLD);
+			chip.setGravity(Gravity.CENTER);
+			chip.setMinimumHeight(dp(act, 48));
 			chip.setPadding(dp(act, 14), dp(act, 8), dp(act, 14), dp(act, 8));
 			GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
 					new int[]{Color.parseColor(pal[1]), Color.parseColor(pal[2])});
@@ -146,19 +166,10 @@ final class ThemeStudioUi {
 				sIn.setText(pal[2]);
 				tIn.setText(pal[3]);
 			});
-			LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+			LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(act, 48));
 			lp.rightMargin = dp(act, 8);
 			palRow.addView(chip, lp);
 		}
-		hsv.addView(palRow);
-		sh.add(hsv, 10);
-
-		sh.add(label(act, th, "Primary Seed"), 2);
-		sh.add(pIn, 6);
-		sh.add(label(act, th, "Secondary Seed"), 2);
-		sh.add(sIn, 6);
-		sh.add(label(act, th, "Tertiary Seed"), 2);
-		sh.add(tIn, 10);
 
 		TextWatcher tw = new TextWatcher() {
 			@Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -170,7 +181,7 @@ final class ThemeStudioUi {
 		tIn.addTextChangedListener(tw);
 		refresh.run();
 
-		sh.action(Ic.CODE, "Export XML Colors", "Writes values/colors.xml & values-night/colors.xml", false, () -> {
+		expXmlBtn.setOnClickListener(v -> {
 			if (project == null) return;
 			File res = new File(project, "app/src/main/res");
 			if (!res.isDirectory()) res = new File(project, "res");
@@ -186,7 +197,8 @@ final class ThemeStudioUi {
 			Toast.makeText(act, "Exported day & night colors.xml", Toast.LENGTH_SHORT).show();
 			if (onExported != null) onExported.run();
 		});
-		sh.action(Ic.SPARK, "Export Compose Color.kt", "Writes ui/theme/Color.kt tokens", false, () -> {
+
+		expKtBtn.setOnClickListener(v -> {
 			if (project == null) return;
 			File themeDir = new File(project, "app/src/main/java/ui/theme");
 			themeDir.mkdirs();
@@ -197,38 +209,20 @@ final class ThemeStudioUi {
 			Toast.makeText(act, "Exported ui/theme/Color.kt", Toast.LENGTH_SHORT).show();
 			if (onExported != null) onExported.run();
 		});
-		sh.done("Close").show();
+
+		sh.add(root, 4).done("Close").show();
 	}
 
-	private static LinearLayout previewCard(Activity act, String mode, int bg, int fg) {
-		LinearLayout card = new LinearLayout(act);
-		card.setOrientation(LinearLayout.VERTICAL);
-		card.setPadding(dp(act, 12), dp(act, 10), dp(act, 12), dp(act, 10));
-		card.setBackground(boxBg(act, bg, dp(act, 14), 0x44888888));
-		TextView title = new TextView(act);
-		title.setText(mode + " · Card");
-		title.setTextColor(fg);
-		title.setTextSize(12);
-		title.setTypeface(Typeface.DEFAULT_BOLD);
-		card.addView(title);
-
-		LinearLayout pills = new LinearLayout(act);
-		pills.setTag("pills");
-		pills.setPadding(0, dp(act, 8), 0, 0);
-		TextView b1 = miniPill(act, "Primary");
-		TextView b2 = miniPill(act, "Sec");
-		TextView b3 = miniPill(act, "Ter");
-		pills.addView(b1);
+	private static void initPills(Activity act, LinearLayout pills) {
+		pills.removeAllViews();
+		pills.addView(miniPill(act, "Primary"));
 		LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
 		lp.leftMargin = dp(act, 4);
-		pills.addView(b2, lp);
-		pills.addView(b3, lp);
-		card.addView(pills);
-		return card;
+		pills.addView(miniPill(act, "Sec"), lp);
+		pills.addView(miniPill(act, "Ter"), lp);
 	}
 
-	private static void paintCardButtons(Activity act, LinearLayout card, int p, int s, int t) {
-		LinearLayout pills = card.findViewWithTag("pills");
+	private static void paintCardButtons(Activity act, LinearLayout pills, int p, int s, int t) {
 		if (pills == null || pills.getChildCount() < 3) return;
 		pills.getChildAt(0).setBackground(boxBg(act, p, dp(act, 8), 0));
 		pills.getChildAt(1).setBackground(boxBg(act, s, dp(act, 8), 0));
@@ -243,29 +237,6 @@ final class ThemeStudioUi {
 		tv.setTypeface(Typeface.DEFAULT_BOLD);
 		tv.setPadding(dp(act, 7), dp(act, 4), dp(act, 7), dp(act, 4));
 		return tv;
-	}
-
-	private static TextView label(Activity act, VTheme th, String text) {
-		TextView v = new TextView(act);
-		v.setText(text);
-		v.setTextSize(12);
-		v.setTypeface(Typeface.DEFAULT_BOLD);
-		v.setTextColor(th.accent);
-		return v;
-	}
-
-	private static EditText input(Activity act, VTheme th, String hint, String val) {
-		EditText e = new EditText(act);
-		e.setHint(hint);
-		e.setText(val);
-		e.setSingleLine(true);
-		e.setTypeface(Typeface.MONOSPACE);
-		e.setTextColor(th.fg);
-		e.setHintTextColor(th.muted);
-		e.setTextSize(13);
-		e.setPadding(dp(act, 12), dp(act, 9), dp(act, 12), dp(act, 9));
-		e.setBackground(boxBg(act, th.surface, dp(act, 12), th.border));
-		return e;
 	}
 
 	private static GradientDrawable boxBg(Activity act, int fill, int radPx, int stroke) {

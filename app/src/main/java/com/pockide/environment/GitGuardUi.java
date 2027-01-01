@@ -1,22 +1,25 @@
 package com.pockide.environment;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+
 import java.io.File;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.ExecutorService;
 
 /**
- * Pre-commit Secret Scan Warning & 1-tap .gitignore Template Manager.
- * Wraps SecretScan to flag leaked keys/tokens/private files before committing or pushing.
+ * Material 3 XML pre-commit Secret Scan Warning & 1-tap .gitignore Template Manager.
  */
 final class GitGuardUi {
 	static final String[][] GITIGNORE_TEMPLATES = {
@@ -50,18 +53,20 @@ final class GitGuardUi {
 
 	static void show(final Activity act, final VTheme th, final File project, final ExecutorService io, final Runnable onContinue) {
 		if (project == null) return;
+		final Context m3Ctx = M3Ui.themedContext(act);
 		final Sheet sh = new Sheet(act, th).title("Git Safety & .gitignore", "Pre-commit secret scan & ignore templates");
 
-		final TextView statusTv = new TextView(act);
-		statusTv.setText("Scanning project for exposed API keys, tokens & keystores…");
-		statusTv.setTextColor(th.accent);
-		statusTv.setTextSize(12.5f);
-		statusTv.setTypeface(Typeface.DEFAULT_BOLD);
-		sh.add(statusTv, 6);
+		View root = M3Ui.inflate(act, R.layout.sheet_git_guard_m3, null, false);
+		final MaterialCardView statusCard = root.findViewById(R.id.git_guard_status_card);
+		final TextView statusTv = root.findViewById(R.id.git_guard_status);
+		final LinearLayout findingsBox = root.findViewById(R.id.git_guard_findings);
+		TextView tmplLbl = root.findViewById(R.id.git_guard_templates_label);
+		LinearLayout tmplBox = root.findViewById(R.id.git_guard_templates_box);
+		MaterialButton continueBtn = root.findViewById(R.id.git_guard_continue_btn);
 
-		final LinearLayout findingsBox = new LinearLayout(act);
-		findingsBox.setOrientation(LinearLayout.VERTICAL);
-		sh.add(findingsBox, 8);
+		M3Ui.styleCard(m3Ctx, statusCard, th, 14, false);
+		statusTv.setTextColor(th.accent);
+		tmplLbl.setTextColor(th.accent);
 
 		final Handler ui = new Handler(Looper.getMainLooper());
 		io.execute(() -> {
@@ -71,25 +76,32 @@ final class GitGuardUi {
 				if (hits.isEmpty()) {
 					statusTv.setTextColor(0xFF4ADE80);
 					statusTv.setText("✓ Clean! No secrets, API keys, or private files detected.");
+					statusCard.setStrokeColor(0xFF4ADE80);
 				} else {
 					statusTv.setTextColor(th.error);
 					statusTv.setText("⚠ Found " + hits.size() + " potential secret" + (hits.size() == 1 ? "" : "s") + " — review before committing!");
+					statusCard.setStrokeColor(th.error);
 					int showMax = Math.min(hits.size(), 15);
+					int dp6 = M3Ui.dp(act, 6);
 					for (int i = 0; i < showMax; i++) {
 						SecretScan.Finding f = hits.get(i);
-						TextView row = new TextView(act);
+						MaterialCardView fc = new MaterialCardView(m3Ctx);
+						M3Ui.styleCard(m3Ctx, fc, th, 10, false);
+						fc.setCardBackgroundColor(M3Ui.alpha(th.error, 0x1A));
+						fc.setStrokeColor(th.error);
+						TextView row = new TextView(m3Ctx);
 						row.setText("• " + f.file + (f.line > 0 ? ":" + f.line : "") + "  —  " + f.kind);
 						row.setTextColor(th.fg);
 						row.setTextSize(12);
 						row.setTypeface(Typeface.MONOSPACE);
-						row.setPadding(dp(act, 10), dp(act, 7), dp(act, 10), dp(act, 7));
-						row.setBackground(boxBg(act, (th.error & 0x00FFFFFF) | 0x20000000, dp(act, 10), th.error));
+						row.setPadding(M3Ui.dp(act, 10), M3Ui.dp(act, 8), M3Ui.dp(act, 10), M3Ui.dp(act, 8));
+						fc.addView(row);
 						LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-						lp.bottomMargin = dp(act, 6);
-						findingsBox.addView(row, lp);
+						lp.bottomMargin = dp6;
+						findingsBox.addView(fc, lp);
 					}
 					if (hits.size() > showMax) {
-						TextView more = new TextView(act);
+						TextView more = new TextView(m3Ctx);
 						more.setText("…and " + (hits.size() - showMax) + " more");
 						more.setTextColor(th.muted);
 						more.setTextSize(11.5f);
@@ -99,37 +111,60 @@ final class GitGuardUi {
 			});
 		});
 
-		TextView lbl = new TextView(act);
-		lbl.setText("1-Tap .gitignore Templates");
-		lbl.setTextSize(12);
-		lbl.setTypeface(Typeface.DEFAULT_BOLD);
-		lbl.setTextColor(th.accent);
-		sh.add(lbl, 6);
-
+		int dp6 = M3Ui.dp(act, 6);
+		int dp10 = M3Ui.dp(act, 10);
+		int dp12 = M3Ui.dp(act, 12);
 		for (final String[] tmpl : GITIGNORE_TEMPLATES) {
-			sh.action(Ic.FILE_PLUS, "Apply " + tmpl[0] + " .gitignore", "Merges missing rules into .gitignore safely", false, () -> {
+			MaterialCardView card = new MaterialCardView(m3Ctx);
+			M3Ui.styleCard(m3Ctx, card, th, 12, false);
+			LinearLayout row = new LinearLayout(m3Ctx);
+			row.setGravity(Gravity.CENTER_VERTICAL);
+			row.setMinimumHeight(M3Ui.dp(act, 56));
+			row.setPadding(dp12, dp10, dp10, dp10);
+
+			LinearLayout txtCol = new LinearLayout(m3Ctx);
+			txtCol.setOrientation(LinearLayout.VERTICAL);
+			TextView t = new TextView(m3Ctx);
+			t.setText(tmpl[0]);
+			t.setTextColor(th.fg);
+			t.setTextSize(13.5f);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			TextView s = new TextView(m3Ctx);
+			s.setText("Merges missing rules into .gitignore safely");
+			s.setTextColor(th.muted);
+			s.setTextSize(11.5f);
+			txtCol.addView(t);
+			txtCol.addView(s);
+			row.addView(txtCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+			MaterialButton apply = new MaterialButton(m3Ctx);
+			apply.setText("Apply");
+			apply.setMinimumHeight(M3Ui.dp(act, 48));
+			apply.setMinHeight(M3Ui.dp(act, 48));
+			M3Ui.styleTonalButton(apply, th);
+			apply.setOnClickListener(v -> {
 				File gi = new File(project, ".gitignore");
 				String prev = gi.isFile() ? Fs.read(gi) : "";
 				Fs.write(gi, mergeGitignore(prev, tmpl[1]));
 				Toast.makeText(act, "Updated .gitignore with " + tmpl[0] + " rules", Toast.LENGTH_SHORT).show();
 			});
+			row.addView(apply);
+
+			card.addView(row);
+			LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+			lp.bottomMargin = dp6;
+			tmplBox.addView(card, lp);
 		}
 
 		if (onContinue != null) {
-			sh.action(Ic.BRANCH, "Open Version Control", "Proceed to commit, diff & sync", false, onContinue);
+			continueBtn.setVisibility(View.VISIBLE);
+			M3Ui.styleFilledButton(continueBtn, th);
+			continueBtn.setOnClickListener(v -> {
+				sh.dismiss();
+				onContinue.run();
+			});
 		}
-		sh.done("Close").show();
-	}
 
-	private static GradientDrawable boxBg(Activity act, int fill, int radPx, int stroke) {
-		GradientDrawable g = new GradientDrawable();
-		g.setColor(fill);
-		g.setCornerRadius(radPx);
-		if (stroke != 0) g.setStroke(Math.max(1, dp(act, 1)), stroke);
-		return g;
-	}
-
-	private static int dp(Activity act, int v) {
-		return (int) (v * act.getResources().getDisplayMetrics().density + 0.5f);
+		sh.add(root, 4).done("Close").show();
 	}
 }

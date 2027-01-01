@@ -1,6 +1,8 @@
 package com.pockide.environment;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 final class PcCtx {
     public final PcProject project;
@@ -18,6 +20,7 @@ final class PcCtx {
     public final File unsignedApk;
     public final File signedApk;
     boolean cachedStepHit;
+    final List<BuildCache.StepCacheEvent> cacheEvents = new ArrayList<BuildCache.StepCacheEvent>();
 
     public PcCtx(PcProject p, PcToolchain t, PcLog log) {
         this.project = p; this.toolchain = t; this.log = log;

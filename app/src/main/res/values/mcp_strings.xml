@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_manager_title">MCP Manager</string>
+    <string name="mcp_nav_overview">Overview</string>
+    <string name="mcp_nav_marketplace">Marketplace</string>
+    <string name="mcp_nav_installed">Installed</string>
+    <string name="mcp_nav_tools">Tools</string>
+    <string name="mcp_nav_runtimes">Runtimes</string>
+    <string name="mcp_back">Back</string>
+    <string name="mcp_add_custom">Add Custom Server</string>
+    <string name="mcp_search_marketplace_hint">Search MCP servers, skills, licences…</string>
+    <string name="mcp_search_tools_hint">Search remote &amp; built-in tools…</string>
+    <string name="mcp_empty_installed">No external MCP servers installed yet. Explore the Marketplace or add a custom endpoint.</string>
+    <string name="mcp_empty_diagnostics">No diagnostic events recorded yet. Run a handshake test to inspect latency and protocol negotiation.</string>
+    <string name="mcp_empty_tools">No tools discovered yet. Connect an MCP server or inspect Pocket IDE\'s built-in UI/UX toolkit.</string>
+    <string name="mcp_security_keystore_note">Credentials are encrypted with Android Keystore AES-256-GCM and are never stored in Room or logged.</string>
+    <string name="mcp_no_secrets_hint">Leave blank to keep existing saved credential.</string>
+    <string name="mcp_destructive_badge">Requires confirmation</string>
+    <string name="mcp_sdk_note_title">MCP Protocol Engine</string>
+    <string name="mcp_run_health_check">Run Background Health Check</string>
+    <string name="mcp_clear_diagnostics">Clear Log</string>
+    <string name="mcp_copy_report">Copy Report</string>
+    <string name="mcp_save_credentials">Save Encrypted</string>
+    <string name="mcp_revoke_credentials">Disconnect &amp; Revoke</string>
+    <string name="mcp_test_connect">Test &amp; Connect</string>
+</resources>

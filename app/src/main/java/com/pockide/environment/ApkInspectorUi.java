@@ -2,14 +2,20 @@ package com.pockide.environment;
 
 import android.app.Activity;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -23,9 +29,9 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * APK Inspector sheet: analyzes any built .apk inside the project using ZipFile parsing.
+ * Material 3 XML APK Inspector sheet: analyzes any built .apk inside the project or APK Vault.
  * Reports total size, DEX files & bytecode size, native ABIs, resources/assets breakdown,
- * signature files, and provides searchable entry browsing.
+ * signature files, and provides category chips + searchable entry browsing.
  */
 final class ApkInspectorUi {
 	static final class ApkReport {
@@ -125,10 +131,22 @@ final class ApkInspectorUi {
 	static void show(final Activity act, final VTheme th, final File project) {
 		List<File> apks = findApks(project);
 		if (apks.isEmpty()) {
-			Toast.makeText(act, "No APK found yet — build the project first!", Toast.LENGTH_LONG).show();
+			List<File> vaultApks = ApkVault.listApks(act);
+			if (vaultApks.isEmpty()) {
+				Toast.makeText(act, "No APK found yet — build the project first!", Toast.LENGTH_LONG).show();
+				return;
+			}
+			showFile(act, th, vaultApks.get(0));
 			return;
 		}
-		final File target = apks.get(0);
+		showFile(act, th, apks.get(0));
+	}
+
+	static void showFile(final Activity act, final VTheme th, final File target) {
+		if (target == null || !target.isFile()) {
+			Toast.makeText(act, "APK file not found", Toast.LENGTH_SHORT).show();
+			return;
+		}
 		final ApkReport rep;
 		try {
 			rep = inspect(target);
@@ -137,48 +155,75 @@ final class ApkInspectorUi {
 			return;
 		}
 
+		LayoutInflater inflater = M3Ui.inflater(act);
+		View root = inflater.inflate(R.layout.sheet_apk_inspector_m3, null, false);
 		Sheet sh = new Sheet(act, th).title("APK Inspector", target.getName() + " · " + formatSize(rep.totalBytes));
 
-		// Summary grid
-		LinearLayout card = new LinearLayout(act);
-		card.setOrientation(LinearLayout.VERTICAL);
-		card.setPadding(dp(act, 14), dp(act, 12), dp(act, 14), dp(act, 12));
-		card.setBackground(boxBg(act, th.surface, dp(act, 14), th.border));
-		card.addView(statRow(act, th, "Entries", String.valueOf(rep.entryCount)));
-		card.addView(statRow(act, th, "DEX Files", rep.dexCount + " (" + formatSize(rep.dexBytes) + ")"));
-		card.addView(statRow(act, th, "Resources", formatSize(rep.resBytes)));
-		card.addView(statRow(act, th, "Assets", formatSize(rep.assetBytes)));
-		card.addView(statRow(act, th, "Native Libs", formatSize(rep.libBytes) + (rep.abis.isEmpty() ? "" : " · " + rep.abis)));
-		card.addView(statRow(act, th, "Signature", rep.signed ? "✓ Signed (META-INF)" : "⚠ Unsigned"));
-		sh.add(card, 10);
+		MaterialCardView cardTotal = root.findViewById(R.id.insp_card_total);
+		MaterialCardView cardDex = root.findViewById(R.id.insp_card_dex);
+		MaterialCardView detailsCard = root.findViewById(R.id.insp_details_card);
+		MaterialCardView entriesCard = root.findViewById(R.id.insp_entries_card);
+		M3Ui.styleElevatedCard(act, cardTotal, th, 14);
+		M3Ui.styleElevatedCard(act, cardDex, th, 14);
+		M3Ui.styleCard(act, detailsCard, th, 16, false);
+		M3Ui.styleCard(act, entriesCard, th, 14, false);
 
-		final EditText filterIn = new EditText(act);
-		filterIn.setHint("Filter APK entries (e.g. .dex, layout, lib/)");
-		filterIn.setSingleLine(true);
-		filterIn.setTextColor(th.fg);
-		filterIn.setHintTextColor(th.muted);
-		filterIn.setTextSize(12.5f);
-		filterIn.setPadding(dp(act, 12), dp(act, 9), dp(act, 12), dp(act, 9));
-		filterIn.setBackground(boxBg(act, th.surface, dp(act, 12), th.border));
-		sh.add(filterIn, 8);
+		TextView lblTotal = root.findViewById(R.id.insp_lbl_total);
+		TextView valTotal = root.findViewById(R.id.insp_val_total);
+		lblTotal.setTextColor(th.muted);
+		valTotal.setTextColor(th.fg);
+		valTotal.setText(formatSize(rep.totalBytes));
 
-		final LinearLayout listBox = new LinearLayout(act);
-		listBox.setOrientation(LinearLayout.VERTICAL);
-		sh.add(listBox, 8);
+		TextView lblDex = root.findViewById(R.id.insp_lbl_dex);
+		TextView valDex = root.findViewById(R.id.insp_val_dex);
+		lblDex.setTextColor(th.muted);
+		valDex.setTextColor(th.accent);
+		valDex.setText(rep.dexCount + " · " + formatSize(rep.dexBytes));
+
+		LinearLayout detailsBox = root.findViewById(R.id.insp_details_box);
+		detailsBox.addView(statRow(act, th, "Entries", String.valueOf(rep.entryCount)));
+		detailsBox.addView(statRow(act, th, "Resources", formatSize(rep.resBytes)));
+		detailsBox.addView(statRow(act, th, "Assets", formatSize(rep.assetBytes)));
+		detailsBox.addView(statRow(act, th, "Native Libs", formatSize(rep.libBytes) + (rep.abis.isEmpty() ? "" : " · " + rep.abis)));
+		detailsBox.addView(statRow(act, th, "Signature", rep.signed ? "✓ Signed (META-INF)" : "⚠ Unsigned"));
+
+		MaterialButton btnInstall = root.findViewById(R.id.insp_btn_install);
+		M3Ui.styleFilledButton(btnInstall, th, false);
+		btnInstall.setOnClickListener(v -> ApkVault.installApk(act, target));
+
+		MaterialButton btnShare = root.findViewById(R.id.insp_btn_share);
+		M3Ui.styleOutlinedButton(btnShare, th);
+		btnShare.setOnClickListener(v -> ApkVault.shareApk(act, target));
+
+		final EditText filterIn = root.findViewById(R.id.insp_filter_input);
+		M3Ui.styleInput(act, filterIn, th, 12);
+
+		final ChipGroup catGroup = root.findViewById(R.id.insp_category_chips);
+		final String[] categories = {"All", "DEX", "Res", "Native", "Assets", "META-INF"};
+		final String[] activeCat = {"All"};
+
+		final LinearLayout listBox = root.findViewById(R.id.insp_entries_list);
 
 		final Runnable render = () -> {
 			listBox.removeAllViews();
 			String q = filterIn.getText().toString().trim().toLowerCase(Locale.ROOT);
+			String cat = activeCat[0];
 			int shown = 0;
 			for (String e : rep.entries) {
-				if (!q.isEmpty() && !e.toLowerCase(Locale.ROOT).contains(q)) continue;
-				if (shown++ >= 60) break;
+				String el = e.toLowerCase(Locale.ROOT);
+				if ("DEX".equals(cat) && !el.contains(".dex")) continue;
+				if ("Res".equals(cat) && !el.startsWith("res/") && !el.startsWith("resources.arsc")) continue;
+				if ("Native".equals(cat) && !el.startsWith("lib/")) continue;
+				if ("Assets".equals(cat) && !el.startsWith("assets/")) continue;
+				if ("META-INF".equals(cat) && !el.startsWith("meta-inf/")) continue;
+				if (!q.isEmpty() && !el.contains(q)) continue;
+				if (shown++ >= 70) break;
 				TextView tv = new TextView(act);
 				tv.setText(e);
 				tv.setTextSize(11);
 				tv.setTypeface(Typeface.MONOSPACE);
-				tv.setTextColor(e.contains(".dex") ? th.accent : th.fg);
-				tv.setPadding(dp(act, 6), dp(act, 4), dp(act, 6), dp(act, 4));
+				tv.setTextColor(el.contains(".dex") ? th.accent : th.fg);
+				tv.setPadding(M3Ui.dp(act, 6), M3Ui.dp(act, 4), M3Ui.dp(act, 6), M3Ui.dp(act, 4));
 				listBox.addView(tv);
 			}
 			if (shown == 0) {
@@ -187,9 +232,23 @@ final class ApkInspectorUi {
 				empty.setTextColor(th.muted);
 				empty.setTextSize(12);
 				empty.setGravity(Gravity.CENTER);
+				empty.setPadding(0, M3Ui.dp(act, 10), 0, M3Ui.dp(act, 10));
 				listBox.addView(empty);
 			}
 		};
+
+		for (final String cName : categories) {
+			Chip chip = M3Ui.makeChip(act, th, cName, "All".equals(cName), v -> {
+				activeCat[0] = cName;
+				for (int i = 0; i < catGroup.getChildCount(); i++) {
+					Chip c = (Chip) catGroup.getChildAt(i);
+					M3Ui.styleChip(act, c, th, cName.equals(categories[i]));
+				}
+				render.run();
+			});
+			catGroup.addView(chip);
+		}
+
 		filterIn.addTextChangedListener(new TextWatcher() {
 			@Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
 			@Override public void onTextChanged(CharSequence s, int a, int b, int c) { render.run(); }
@@ -197,12 +256,12 @@ final class ApkInspectorUi {
 		});
 		render.run();
 
-		sh.done("Close").show();
+		sh.add(root, 2).done("Close").show();
 	}
 
 	private static LinearLayout statRow(Activity act, VTheme th, String k, String v) {
 		LinearLayout r = new LinearLayout(act);
-		r.setPadding(0, dp(act, 3), 0, dp(act, 3));
+		r.setPadding(0, M3Ui.dp(act, 4), 0, M3Ui.dp(act, 4));
 		TextView kt = new TextView(act);
 		kt.setText(k);
 		kt.setTextColor(th.muted);
@@ -221,17 +280,5 @@ final class ApkInspectorUi {
 		if (b < 1024) return b + " B";
 		if (b < 1024 * 1024) return String.format(Locale.US, "%.1f KB", b / 1024.0);
 		return String.format(Locale.US, "%.2f MB", b / (1024.0 * 1024.0));
-	}
-
-	private static GradientDrawable boxBg(Activity act, int fill, int radPx, int stroke) {
-		GradientDrawable g = new GradientDrawable();
-		g.setColor(fill);
-		g.setCornerRadius(radPx);
-		if (stroke != 0) g.setStroke(Math.max(1, dp(act, 1)), stroke);
-		return g;
-	}
-
-	private static int dp(Activity act, int v) {
-		return (int) (v * act.getResources().getDisplayMetrics().density + 0.5f);
 	}
 }

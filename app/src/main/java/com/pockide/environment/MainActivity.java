@@ -100,6 +100,18 @@ public class MainActivity extends AppCompatActivity {
 	}
 	
 	@Override
+	protected void onNewIntent(Intent intent) {
+		super.onNewIntent(intent);
+		setIntent(intent);
+	}
+
+	@Override
+	protected void onResume() {
+		super.onResume();
+		if (app != null) app.onResume();
+	}
+
+	@Override
 	protected void onPause() {
 		super.onPause();
 		if (app != null) app.onPause();

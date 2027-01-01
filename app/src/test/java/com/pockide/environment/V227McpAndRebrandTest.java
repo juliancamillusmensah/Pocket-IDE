@@ -239,6 +239,20 @@ public class V227McpAndRebrandTest {
 		assertTrue(diff.dexDelta >= 0);
 		assertEquals("0 B", ApkVault.ApkDiff.formatDelta(0));
 		assertTrue(ApkVault.ApkDiff.formatDelta(1024).startsWith("+"));
+
+		// BuildCache summary & size reporting
+		java.io.File cacheSub = new java.io.File(workDir, ".buildcache");
+		cacheSub.mkdirs();
+		try (java.io.FileOutputStream cf = new java.io.FileOutputStream(new java.io.File(cacheSub, "ecj.sha256"))) {
+			cf.write("0123456789abcdef".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		}
+		assertTrue(BuildCache.cacheSizeBytes(workDir) >= 16L);
+		java.util.List<BuildCache.StepCacheEvent> events = java.util.Arrays.asList(
+				new BuildCache.StepCacheEvent("Compile resources", true, 4, "Cached (unchanged)"),
+				new BuildCache.StepCacheEvent("Compile Java", false, 310, "Rebuilt"));
+		String cacheSummary = BuildCache.formatSummary(events, workDir);
+		assertTrue(cacheSummary.contains("1 of 2 steps cached"));
+		assertTrue(cacheSummary.contains("Cache "));
 	}
 
 	private static void writeMiniApk(java.io.File out, int dexSize, int resSize) throws Exception {
